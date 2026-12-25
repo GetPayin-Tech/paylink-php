@@ -70,10 +70,9 @@ final class Webhooks
      * The fields a card-token event adds, in the order the server adds them.
      *
      * `card_token.created` and `card_token.failed` are the only events that carry
-     * a tokenisation, and both are on by default for every integration. The
-     * server writes `tokenization_id` and `external_reference` first, then the
-     * card's details, and only when the card was actually vaulted, so a failed
-     * tokenisation signs the first two alone.
+     * a tokenization. `tokenization_id` and `external_reference` come first, then
+     * the card's details, which are present only when the card was saved, so a
+     * failed tokenization signs the first two alone.
      *
      * Order matters because the version 1 signature is a separator-less
      * concatenation: on an event with no mandate, `external_reference` is signed

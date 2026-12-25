@@ -22,7 +22,7 @@ namespace GetPayin\Paylink\Core\Webhook;
  * dashboard if it matters: `payments->checkStatus` does not return an amount.
  *
  * The card properties are filled only on `card_token.created`, and only once the
- * card was actually vaulted: a `card_token.failed` event carries the tokenisation
+ * card was actually saved: a `card_token.failed` event carries the tokenization
  * and nothing else. They sit after `raw` so that positional construction of an
  * event built before they existed still works.
  */
