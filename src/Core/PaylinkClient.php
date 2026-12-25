@@ -25,6 +25,7 @@ use Psr\Log\LoggerInterface;
  * - `cards` — tokenize, charge, and revoke stored cards.
  * - `recurring` — create and manage recurring mandates.
  * - `webhooks` — verify inbound webhook signatures.
+ * - `returnLinks` — verify the address a payer is sent back to after paying.
  *
  * The secret `hashToken` is server-side only; never expose it to a browser or
  * mobile app.
@@ -46,6 +47,8 @@ final class PaylinkClient
     public readonly Recurring $recurring;
 
     public readonly Webhooks $webhooks;
+
+    public readonly ReturnLinks $returnLinks;
 
     /**
      * @param  string  $publicToken  Integration public token; sent as `token` on every request.
@@ -88,6 +91,7 @@ final class PaylinkClient
         $this->cards = new Cards($config, $http);
         $this->recurring = new Recurring($config, $http);
         $this->webhooks = new Webhooks($config);
+        $this->returnLinks = new ReturnLinks($config);
     }
 
     /** Accessor for {@see $invoices}; enables method-style and facade access. */
@@ -124,5 +128,11 @@ final class PaylinkClient
     public function webhooks(): Webhooks
     {
         return $this->webhooks;
+    }
+
+    /** Accessor for {@see $returnLinks}; enables method-style and facade access. */
+    public function returnLinks(): ReturnLinks
+    {
+        return $this->returnLinks;
     }
 }

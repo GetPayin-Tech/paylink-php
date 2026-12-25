@@ -1,0 +1,279 @@
+<?php
+
+declare(strict_types=1);
+
+use GetPayin\Paylink\Core\Exceptions\PaylinkSignatureException;
+use GetPayin\Paylink\Core\Exceptions\PaylinkValidationException;
+use GetPayin\Paylink\Core\ReturnLinks;
+use GetPayin\Paylink\Core\Signature;
+use GetPayin\Paylink\Core\SignatureContext;
+use GetPayin\Paylink\Tests\Support\FakeTransport;
+
+/**
+ * The links below were built by GetPayIn's own code (stored in
+ * tests/fixtures/golden-signatures-v2.json), including the parameters it adds
+ * outside the signatures.
+ *
+ * @return array<string, mixed>
+ */
+function goldenLink(string $prefix): array
+{
+    foreach (goldenV2()['returnLinks'] as $link) {
+        if (str_starts_with($link['name'], $prefix)) {
+            return $link;
+        }
+    }
+
+    throw new RuntimeException("No golden return link starts with: {$prefix}");
+}
+
+function returnLinks(string $hashToken = 'test_hash_token_abc123'): ReturnLinks
+{
+    return makeClient(new FakeTransport, $hashToken)->returnLinks;
+}
+
+function withoutParameter(string $url, string $parameter): string
+{
+    return (string) preg_replace('/[?&]$/', '', (string) preg_replace('/([?&])' . $parameter . '=[^&]*&?/', '$1', $url));
+}
+
+/**
+ * @return array<string, array{0: array<string, mixed>}>
+ */
+function goldenLinkCases(): array
+{
+    $cases = [];
+
+    foreach (goldenV2()['returnLinks'] as $link) {
+        $cases[$link['name']] = [$link];
+    }
+
+    return $cases;
+}
+
+describe('against links GetPayIn built', function (): void {
+    it('verifies a link under signature_v2', function (array $case): void {
+        $link = returnLinks()->verify($case['url'], ['context' => $case['context']]);
+
+        expect($link->signatureVersion)->toBe(2)
+            ->and($link->success)->toBe((int) $case['fields']['success'] === 1)
+            ->and($link->invoiceId)->toBe((int) $case['fields']['invoice_id'])
+            ->and($link->invoiceStatus)->toBe($case['fields']['invoice_status'])
+            ->and($link->message)->toBe($case['fields']['message'] ?? '')
+            ->and($link->externalReference)->toBe(isset($case['fields']['external_reference']) ? (string) $case['fields']['external_reference'] : null)
+            ->and($link->state)->toBe($case['unsigned']['state'] ?? null)
+            ->and($link->authCode)->toBe($case['unsigned']['auth_code'] ?? null)
+            ->and($link->cardToken)->toBe($case['unsigned']['card_token'] ?? null);
+    })->with(goldenLinkCases());
+
+    it('verifies a link under signature when signature_v2 is absent and version 1 is allowed', function (array $case): void {
+        $link = returnLinks()->verify(withoutParameter($case['url'], 'signature_v2'), [
+            'context' => $case['context'],
+            'requireSignatureV2' => false,
+        ]);
+
+        expect($link->signatureVersion)->toBe(1)
+            ->and($link->invoiceId)->toBe((int) $case['fields']['invoice_id'])
+            ->and($link->message)->toBeNull()
+            ->and($link->unverifiedMessage)->toBe($case['fields']['message'] ?? '')
+            ->and($link->externalReference)->toBeNull();
+    })->with(goldenLinkCases());
+
+    it('accepts the query string alone and the parameters as an array', function (): void {
+        $case = goldenLink('redirect, paid, with an external_reference');
+        parse_str((string) parse_url($case['url'], PHP_URL_QUERY), $parameters);
+
+        foreach ([substr($case['url'], (int) strpos($case['url'], '?') + 1), $parameters] as $input) {
+            expect(returnLinks()->isValid($input, ['context' => 'redirect']))->toBeTrue();
+        }
+    });
+
+    it('accepts the context as an enum case', function (): void {
+        $case = goldenLink('redirect, paid, with an external_reference');
+
+        expect(returnLinks()->isValid($case['url'], ['context' => SignatureContext::Redirect]))->toBeTrue();
+    });
+
+    it('ignores a fragment and the parameters the merchant put on its own address', function (): void {
+        $case = goldenLink('redirect, paid, with an auth code');
+
+        expect($case['url'])->toContain('order=5')
+            ->and(returnLinks()->isValid($case['url'] . '#section', ['context' => 'redirect']))->toBeTrue();
+    });
+
+    it('verifies an app deep link whose empty message was dropped from the query', function (): void {
+        $case = goldenLink('app deep link');
+
+        expect($case['url'])->not->toContain('message=')
+            ->and(returnLinks()->verify($case['url'], ['context' => 'app_return'])->message)->toBe('');
+    });
+
+    it('is wired to the client hash token', function (): void {
+        $case = goldenLink('redirect, declined');
+
+        expect(returnLinks()->isValid($case['url'], ['context' => 'redirect']))->toBeTrue()
+            ->and(returnLinks()->isValid($case['url'], ['context' => 'redirect', 'hashToken' => 'other']))->toBeFalse();
+    });
+});
+
+describe('refusals', function (): void {
+    it('refuses a link verified for the wrong context', function (): void {
+        $paid = goldenLink('redirect, paid, with an external_reference');
+
+        expect(returnLinks()->isValid($paid['url'], ['context' => 'app_return']))->toBeFalse()
+            ->and(returnLinks()->isValid(goldenLink('app return link')['url'], ['context' => 'redirect']))->toBeFalse();
+    });
+
+    it('refuses a changed signed field under both signatures', function (string $from, string $to): void {
+        $paid = goldenLink('redirect, paid, with an external_reference');
+        $changed = str_replace($from, $to, $paid['url']);
+
+        expect($changed)->not->toBe($paid['url'])
+            ->and(returnLinks()->isValid($changed, ['context' => 'redirect']))->toBeFalse()
+            ->and(returnLinks()->isValid(withoutParameter($changed, 'signature_v2'), ['context' => 'redirect', 'requireSignatureV2' => false]))->toBeFalse();
+    })->with([
+        ['invoice_status=PAID', 'invoice_status=REFUNDED'],
+        ['external_reference=1057', 'external_reference=1058'],
+        ['invoice_id=4512', 'invoice_id=4513'],
+        ['success=1', 'success=0'],
+    ]);
+
+    it('does not fall back to version 1 when signature_v2 is present but wrong', function (): void {
+        $paid = goldenLink('redirect, paid, with an external_reference');
+
+        expect(returnLinks()->isValid((string) preg_replace('/signature_v2=[^&]*/', 'signature_v2=AAAA', $paid['url']), ['context' => 'redirect']))->toBeFalse();
+    });
+
+    it('refuses a link that lost signature_v2 unless version 1 is allowed', function (): void {
+        $stripped = withoutParameter(goldenLink('redirect, paid, with an external_reference')['url'], 'signature_v2');
+
+        expect(returnLinks()->isValid($stripped, ['context' => 'redirect']))->toBeFalse()
+            ->and(returnLinks()->isValid($stripped, ['context' => 'redirect', 'requireSignatureV2' => true]))->toBeFalse()
+            ->and(returnLinks()->isValid($stripped, ['context' => 'redirect', 'requireSignatureV2' => false]))->toBeTrue();
+    });
+
+    it('refuses a link with no signature at all', function (): void {
+        returnLinks()->verify('https://shop.example.com/return?success=1&invoice_id=1&invoice_status=PAID', ['context' => 'redirect', 'requireSignatureV2' => false]);
+    })->throws(PaylinkSignatureException::class);
+
+    it('refuses a repeated signed parameter', function (): void {
+        $paid = goldenLink('redirect, paid, with an external_reference');
+
+        expect(returnLinks()->isValid($paid['url'] . '&invoice_id=1', ['context' => 'redirect']))->toBeFalse()
+            ->and(returnLinks()->isValid($paid['url'] . '&state=a&state=b', ['context' => 'redirect']))->toBeFalse();
+    });
+
+    it('refuses a version 1 link whose success is not 0 or 1', function (): void {
+        $v1 = static fn (string $success): string => 'https://shop.example.com/return?' . http_build_query([
+            'success' => $success,
+            'invoice_id' => '4512',
+            'invoice_status' => 'PAID',
+            'message' => 'Payment successful',
+            'signature' => Signature::build([$success, '4512', 'PAID', 'Payment successful'], 'test_hash_token_abc123'),
+        ]);
+        $options = ['context' => 'redirect', 'requireSignatureV2' => false];
+
+        expect(returnLinks()->isValid($v1('1'), $options))->toBeTrue()
+            ->and(returnLinks()->isValid($v1('2'), $options))->toBeFalse();
+    });
+
+    it('does not treat the unsigned parameters as signed', function (): void {
+        $paid = goldenLink('redirect, paid, with an external_reference');
+        $changed = (string) preg_replace(['/auth_code=[^&]*/', '/card_token=[^&]*/'], ['auth_code=OTHER', 'card_token=OTHER'], $paid['url']);
+
+        expect(returnLinks()->isValid($changed, ['context' => 'redirect']))->toBeTrue()
+            ->and(returnLinks()->verify($changed, ['context' => 'redirect'])->cardToken)->toBe('OTHER');
+    });
+
+    it('refuses a value that is not a single string or number for a parameter it reads', function (string $name): void {
+        $case = goldenLink('redirect, paid, with an auth code');
+        parse_str((string) parse_url($case['url'], PHP_URL_QUERY), $parameters);
+        $parameters[$name] = [$parameters[$name] ?? 'x'];
+
+        expect(returnLinks()->isValid($parameters, ['context' => 'redirect']))->toBeFalse();
+    })->with(['state', 'auth_code', 'card_token', 'success', 'invoice_id', 'message', 'signature_v2']);
+
+    it('refuses a boolean for a parameter it reads', function (): void {
+        $case = goldenLink('redirect, paid, with an auth code');
+        parse_str((string) parse_url($case['url'], PHP_URL_QUERY), $parameters);
+        $parameters['state'] = true;
+
+        expect(returnLinks()->isValid($parameters, ['context' => 'redirect']))->toBeFalse();
+    });
+
+    it('does not let an array state flatten into the expected state', function (): void {
+        $case = goldenLink('redirect, paid, with an auth code');
+        parse_str((string) parse_url($case['url'], PHP_URL_QUERY), $parameters);
+        $parameters['state'] = ['abc', 'def'];
+
+        expect(returnLinks()->isValid($parameters, ['context' => 'redirect', 'expectedState' => 'abc,def']))->toBeFalse();
+    });
+
+    it('refuses a version 2 link that lacks a core field', function (string $field): void {
+        $fields = ['success' => '1', 'invoice_id' => '4512', 'invoice_status' => 'PAID', 'message' => 'Payment successful'];
+        unset($fields[$field]);
+        $signature = Signature::buildV2(SignatureContext::Redirect, $fields, 'test_hash_token_abc123');
+
+        expect(returnLinks()->isValid([...$fields, 'signature_v2' => $signature], ['context' => 'redirect']))->toBeFalse();
+    })->with(['success', 'invoice_id', 'invoice_status']);
+});
+
+describe('expectedState', function (): void {
+    it('accepts a link whose state matches', function (): void {
+        $paid = goldenLink('redirect, paid, with an external_reference');
+
+        expect(returnLinks()->isValid($paid['url'], ['context' => 'redirect', 'expectedState' => 'Zz09']))->toBeTrue();
+    });
+
+    it('refuses a link whose state differs or is missing', function (): void {
+        $paid = goldenLink('redirect, paid, with an external_reference');
+
+        expect(returnLinks()->isValid($paid['url'], ['context' => 'redirect', 'expectedState' => 'Zz10']))->toBeFalse()
+            ->and(returnLinks()->isValid((string) preg_replace('/&state=[^&]*/', '', $paid['url']), ['context' => 'redirect', 'expectedState' => 'Zz09']))->toBeFalse();
+    });
+
+    it('refuses a state that differs even when both signatures verify', function (): void {
+        $paid = goldenLink('redirect, paid, with an external_reference');
+        $other = str_replace('state=Zz09', 'state=other', $paid['url']);
+
+        expect(returnLinks()->isValid($other, ['context' => 'redirect']))->toBeTrue()
+            ->and(returnLinks()->isValid($other, ['context' => 'redirect', 'expectedState' => 'Zz09']))->toBeFalse();
+    });
+
+    it('refuses a link when the expectedState key is present but holds nothing', function (mixed $expectedState): void {
+        $paid = goldenLink('redirect, paid, with an external_reference');
+
+        expect(returnLinks()->isValid($paid['url'], ['context' => 'redirect', 'expectedState' => $expectedState]))->toBeFalse()
+            ->and(returnLinks()->isValid($paid['url'], ['context' => 'redirect']))->toBeTrue();
+    })->with([null, '']);
+
+    it('refuses an empty expectedState even when the link carries an empty state', function (): void {
+        $emptyState = str_replace('state=Zz09', 'state=', goldenLink('redirect, paid, with an external_reference')['url']);
+
+        expect($emptyState)->toEndWith('state=')
+            ->and(returnLinks()->isValid($emptyState, ['context' => 'redirect']))->toBeTrue()
+            ->and(returnLinks()->isValid($emptyState, ['context' => 'redirect', 'expectedState' => '']))->toBeFalse();
+    });
+
+    it('does not read state when none is expected', function (): void {
+        $paid = goldenLink('redirect, paid, with an external_reference');
+
+        expect(returnLinks()->verify($paid['url'], ['context' => 'redirect'])->state)->toBe('Zz09');
+    });
+});
+
+describe('the options', function (): void {
+    it('refuses a missing or invalid context', function (mixed $context): void {
+        returnLinks()->verify('success=1', ['context' => $context]);
+    })->with([null, 'webhook', 'request', SignatureContext::Webhook])->throws(PaylinkValidationException::class);
+
+    it('refuses an option it does not know, so a misspelled expectedState never skips the check', function (): void {
+        $paid = goldenLink('redirect, paid, with an external_reference');
+
+        returnLinks()->verify($paid['url'], ['context' => 'redirect', 'expectedstate' => 'Zz09']);
+    })->throws(PaylinkValidationException::class);
+
+    it('refuses an empty hashToken option', function (): void {
+        returnLinks()->verify('success=1', ['context' => 'redirect', 'hashToken' => '']);
+    })->throws(PaylinkValidationException::class);
+});
