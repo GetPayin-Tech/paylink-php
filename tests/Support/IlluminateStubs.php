@@ -30,6 +30,12 @@ namespace GuzzleHttp\Exception {
             return $this->response;
         }
     }
+
+    class BadResponseException extends RequestException {}
+
+    class ClientException extends BadResponseException {}
+
+    class ServerException extends BadResponseException {}
 }
 
 namespace GuzzleHttp\Psr7 {

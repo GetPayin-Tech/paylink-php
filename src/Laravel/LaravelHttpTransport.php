@@ -89,10 +89,20 @@ final class LaravelHttpTransport implements Transport
 
     /**
      * The HTTP response an exception carries, or null when it carries none that
-     * counts. Laravel's RequestException holds a Laravel response. A Guzzle
-     * exception holds a PSR-7 response and counts only at status 400 or above: a
-     * redirect loop or any other exception with a lower status is a failure to
-     * get a result, so it stays a connection error.
+     * counts: a complete answer from GetPayIn, not a body cut off mid-transfer.
+     *
+     * Laravel's RequestException (12.25 and newer) holds a Laravel response with
+     * GetPayIn's own status. Its `transferStats` report a handler error (a
+     * non-zero cURL error number, or an exception from the stream handler) when the
+     * body was cut off, so the response is that of an unknown outcome and is not
+     * returned; a Laravel version that does not report one returns the response.
+     *
+     * A Guzzle exception counts only when it is a `BadResponseException`, which
+     * Guzzle raises for a complete 4xx or 5xx under `http_errors`. Any other
+     * `RequestException` that holds a response, such as a redirect loop or a body
+     * cut off mid-transfer, is a failure to get a result and stays a connection
+     * error. Class names are compared as strings so Guzzle is not a hard
+     * dependency.
      */
     private function carriedResponse(Throwable $error): ?Response
     {
@@ -102,15 +112,11 @@ final class LaravelHttpTransport implements Transport
             return is_object($response) ? $this->toResponse($response) : null;
         }
 
-        if (! is_a($error, 'GuzzleHttp\\Exception\\RequestException') || ! $error->hasResponse()) {
+        if (! is_a($error, 'GuzzleHttp\\Exception\\BadResponseException')) {
             return null;
         }
 
         $response = $error->getResponse();
-
-        if ($response === null || $response->getStatusCode() < 400) {
-            return null;
-        }
 
         return new Response(
             $response->getStatusCode(),
