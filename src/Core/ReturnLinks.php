@@ -320,6 +320,7 @@ final class ReturnLinks
         }
 
         if (is_string($link)) {
+            $this->assertPhpReadsEachPairTheSame($this->segments($link));
             $this->assertPhpReadsTheSame($this->queryOf($link), $params);
         }
 
@@ -381,16 +382,25 @@ final class ReturnLinks
     {
         $pairs = [];
 
-        foreach (preg_split('/[' . preg_quote($this->argSeparators(), '/') . ']/', $this->queryOf($link)) ?: [] as $segment) {
-            if ($segment === '') {
-                continue;
-            }
-
+        foreach ($this->segments($link) as $segment) {
             [$name, $value] = array_pad(explode('=', $segment, 2), 2, '');
             $pairs[] = [urldecode($name), urldecode($value)];
         }
 
         return $pairs;
+    }
+
+    /**
+     * The raw, non-empty `name=value` segments of a string link's query, split on
+     * every `arg_separator.input` character.
+     *
+     * @return array<int, string>
+     */
+    private function segments(string $link): array
+    {
+        $parts = preg_split('/[' . preg_quote($this->argSeparators(), '/') . ']/', $this->queryOf($link)) ?: [];
+
+        return array_values(array_filter($parts, static fn (string $segment): bool => $segment !== ''));
     }
 
     /**
@@ -434,6 +444,64 @@ final class ReturnLinks
 
             if (! $same) {
                 $this->refuse("Return link is read differently by PHP for the \"{$name}\" parameter.");
+            }
+        }
+    }
+
+    /**
+     * Refuse a link when any single pair is read differently by PHP, whatever the
+     * order of the pairs. A framework may hand over the query with its pairs
+     * sorted, so a check that depends on which pair comes last would judge a
+     * different query than the one PHP registered. Each pair is therefore judged
+     * alone, with PHP's own parser as the oracle:
+     *
+     * 1. More pairs than `max_input_vars` are refused: PHP drops the rest in an
+     *    order this class cannot know, so a dropped read parameter cannot be ruled out.
+     * 2. A pair that PHP registers under a read parameter's name must spell that
+     *    name exactly. This rules out a renamed name (a dot, a space, a `+`), a
+     *    name cut at a NUL and an unmatched or misordered bracket.
+     * 3. A pair placed after a read parameter must leave that parameter in place
+     *    as the same scalar. This rules out a pair that PHP's nesting limit or a
+     *    nested name uses to delete or replace it.
+     *
+     * Warnings from the parser are silenced with `@`, so a handler that honors
+     * `error_reporting()` never turns them into an exception.
+     *
+     * @param  array<int, string>  $segments
+     *
+     * @throws PaylinkSignatureException
+     */
+    private function assertPhpReadsEachPairTheSame(array $segments): void
+    {
+        $maxInputVars = (int) ini_get('max_input_vars');
+
+        if ($maxInputVars > 0 && count($segments) > $maxInputVars) {
+            $this->refuse('Return link has more parameters than PHP reads.');
+        }
+
+        $separator = str_contains($this->argSeparators(), '&') ? '&' : $this->argSeparators()[0];
+
+        foreach ($segments as $segment) {
+            $rawName = urldecode(explode('=', $segment, 2)[0]);
+
+            @parse_str($segment, $alone);
+
+            foreach (array_keys($alone) as $key) {
+                if (in_array((string) $key, self::SINGLE_VALUE_PARAMETERS, true) && $rawName !== (string) $key) {
+                    $this->refuse("Return link is read differently by PHP for the \"{$key}\" parameter.");
+                }
+            }
+
+            foreach (self::SINGLE_VALUE_PARAMETERS as $name) {
+                if ($rawName === $name) {
+                    continue;
+                }
+
+                @parse_str(rawurlencode($name) . '=x' . $separator . $segment, $together);
+
+                if (($together[$name] ?? null) !== 'x') {
+                    $this->refuse("Return link is read differently by PHP for the \"{$name}\" parameter.");
+                }
             }
         }
     }

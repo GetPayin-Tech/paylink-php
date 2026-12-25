@@ -427,3 +427,78 @@ describe('queries longer than max_input_vars', function (): void {
             ->and(validInSubprocess($paid . '&' . $padding, '&', '100'))->toBe('1');
     });
 });
+
+/**
+ * A framework may hand over its query with the pairs sorted by name, which is
+ * not the order PHP registered them in. The verdict must not depend on where a
+ * pair sits, so each case is judged with the extra pair before, after and
+ * sorted into the genuine ones. The error handler honors `error_reporting()`,
+ * as a framework's does.
+ */
+describe('pairs in any order', function (): void {
+    beforeEach(function (): void {
+        $this->displayErrors = ini_get('display_errors');
+        ini_set('display_errors', '0');
+        set_error_handler(static function (int $level, string $message): bool {
+            if (! (error_reporting() & $level)) {
+                return false;
+            }
+
+            throw new ErrorException($message, 0, $level);
+        });
+    });
+
+    afterEach(function (): void {
+        restore_error_handler();
+        ini_set('display_errors', $this->displayErrors);
+    });
+
+    function sortedQuery(string $query): string
+    {
+        $parts = explode('&', $query);
+        usort($parts, static fn (string $a, string $b): int => strcmp(urldecode(explode('=', $a, 2)[0]), urldecode(explode('=', $b, 2)[0])));
+
+        return implode('&', $parts);
+    }
+
+    it('refuses a renamed or cut name in every order', function (string $extra): void {
+        $query = (string) parse_url(goldenLink('redirect, paid, with an external_reference')['url'], PHP_URL_QUERY);
+        $options = ['context' => 'redirect'];
+
+        expect(returnLinks()->isValid($query, $options))->toBeTrue();
+
+        foreach ([$query . '&' . $extra, $extra . '&' . $query, sortedQuery($query . '&' . $extra)] as $link) {
+            expect(returnLinks()->isValid($link, $options))->toBeFalse()
+                ->and(returnLinks()->isValid('https://shop.example/return?' . $link, $options))->toBeFalse();
+        }
+    })->with([
+        'external.reference' => 'external.reference=order-expensive',
+        'invoice.status' => 'invoice.status=PAID',
+        'invoice.id' => 'invoice.id=999',
+        'invoice+status' => 'invoice+status=PAID',
+        'invoice[id' => 'invoice[id=999',
+        'NUL cut' => 'invoice_id%00ignored=999',
+        'NUL with brackets' => 'invoice%5Bid%00' . '[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[=999',
+        'deep nesting' => 'invoice_id' . '[a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a]' . '=x',
+    ]);
+
+    it('keeps accepting genuine links with merchant parameters in any order', function (string $extra): void {
+        $query = (string) parse_url(goldenLink('redirect, paid, with an external_reference')['url'], PHP_URL_QUERY);
+        $options = ['context' => 'redirect'];
+
+        foreach ([$query . '&' . $extra, $extra . '&' . $query, sortedQuery($query . '&' . $extra)] as $link) {
+            expect(returnLinks()->isValid($link, $options))->toBeTrue()
+                ->and(returnLinks()->isValid('https://shop.example/return?' . $link . '#top', $options))->toBeTrue();
+        }
+    })->with(['order=5', 'utm.source=mail', 'filter[x]=1', 'a+b=1']);
+
+    it('refuses more pairs than max_input_vars whatever their order', function (): void {
+        $query = (string) parse_url(goldenLink('redirect, paid, with an external_reference')['url'], PHP_URL_QUERY);
+        $padding = implode('&', array_map(static fn (int $i): string => "p{$i}=1", range(1, 10)));
+
+        expect(validInSubprocess($padding . '&' . $query, '&', '5'))->toBe('0')
+            ->and(validInSubprocess($query . '&' . $padding, '&', '5'))->toBe('0')
+            ->and(validInSubprocess(sortedQuery($query . '&' . $padding), '&', '5'))->toBe('0')
+            ->and(validInSubprocess(sortedQuery($query . '&' . $padding), '&', '1000'))->toBe('1');
+    });
+});
