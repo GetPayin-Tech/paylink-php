@@ -315,3 +315,47 @@ describe('names PHP registers as a signed field', function (): void {
         expect(returnLinks()->isValid($query . '&invoice.status=PAID', ['context' => 'redirect']))->toBeFalse();
     });
 });
+
+/**
+ * PHP drops a query name nested deeper than `max_input_nesting_level` and, with
+ * it, deletes any value already registered under the part before its first `[`.
+ * A framework's error handler turns the warning PHP emits for that into an
+ * exception, so the check must never trigger it.
+ */
+describe('names nested deeper than PHP allows', function (): void {
+    beforeEach(function (): void {
+        set_error_handler(static function (int $level, string $message): never {
+            throw new ErrorException($message, 0, $level);
+        });
+    });
+
+    afterEach(function (): void {
+        restore_error_handler();
+    });
+
+    it('refuses a too-deep name whose base is a signed or read parameter, without a warning', function (string $base): void {
+        $paid = goldenLink('redirect, paid, with an external_reference')['url'];
+        $deep = $base . str_repeat('[a]', 65) . '=x';
+
+        expect(returnLinks()->isValid($paid . '&' . $deep, ['context' => 'redirect']))->toBeFalse()
+            ->and(fn () => returnLinks()->verify($paid . '&' . $deep, ['context' => 'redirect']))->toThrow(PaylinkSignatureException::class);
+    })->with(['invoice_id', 'external_reference', 'state', 'invoice.status', 'invoice+status', '%20success']);
+
+    it('refuses a name at the nesting limit whose base is a signed parameter', function (): void {
+        $paid = goldenLink('redirect, paid, with an external_reference')['url'];
+
+        expect(returnLinks()->isValid($paid . '&invoice_id' . str_repeat('[a]', 64) . '=x', ['context' => 'redirect']))->toBeFalse();
+    });
+
+    it('keeps accepting a too-deep name under an unrelated base', function (): void {
+        $paid = goldenLink('redirect, paid, with an external_reference')['url'];
+
+        expect(returnLinks()->isValid($paid . '&filter' . str_repeat('[a]', 65) . '=x', ['context' => 'redirect']))->toBeTrue();
+    });
+
+    it('answers for a query string alone', function (): void {
+        $query = (string) parse_url(goldenLink('redirect, paid, with an external_reference')['url'], PHP_URL_QUERY);
+
+        expect(returnLinks()->isValid($query . '&message' . str_repeat('[a]', 100) . '=x', ['context' => 'redirect']))->toBeFalse();
+    });
+});

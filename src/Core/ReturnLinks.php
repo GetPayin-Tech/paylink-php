@@ -398,7 +398,7 @@ final class ReturnLinks
 
             [$name, $value] = array_pad(explode('=', $segment, 2), 2, '');
             $name = urldecode($name);
-            $registered = $this->registeredName($name);
+            $registered = $this->registeredName($name) ?? $this->nameBeforeBracket($name);
 
             if ($registered !== $name && in_array($registered, self::SINGLE_VALUE_PARAMETERS, true)) {
                 $this->refuse("Return link has a name PHP reads as the \"{$registered}\" parameter.");
@@ -415,11 +415,38 @@ final class ReturnLinks
      * `query()` and `$_GET` hold it under. PHP's own parser answers, so the rules
      * (dots, spaces and an unmatched `[` become `_`, leading spaces go, a NUL cuts
      * the name, and brackets, nested or not, make it an array under the part before
-     * the first `[`) are never a copy that can drift. Null when PHP drops the name.
+     * the first `[`) are never a copy that can drift. Null when PHP drops the name:
+     * one with more `[` than `max_input_nesting_level` allows is dropped, and the
+     * drop also deletes any `$_GET` entry already registered under the part before
+     * its first `[`. The `[` are counted first, so the parser is never called on a
+     * name that would make it emit a warning.
      */
     private function registeredName(string $name): ?string
     {
+        if (substr_count($name, '[') > (int) ini_get('max_input_nesting_level')) {
+            return null;
+        }
+
         parse_str(urlencode($name) . '=', $registered);
+        $key = array_key_first($registered);
+
+        return $key === null ? null : (string) $key;
+    }
+
+    /**
+     * The name PHP registers for the part of a name before its first `[`: the
+     * `$_GET` entry that PHP deletes when it drops the whole name. That part holds
+     * no bracket, so it cannot nest and the parser cannot warn on it.
+     */
+    private function nameBeforeBracket(string $name): ?string
+    {
+        $position = strpos($name, '[');
+
+        if ($position === false) {
+            return null;
+        }
+
+        parse_str(urlencode(substr($name, 0, $position)) . '=', $registered);
         $key = array_key_first($registered);
 
         return $key === null ? null : (string) $key;
