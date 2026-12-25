@@ -541,6 +541,30 @@ describe('text before the first question mark', function (): void {
         'a path' => '/return',
     ]);
 
+    it('accepts an address whose path holds = or a separator, because PHP reads only the query as parameters', function (string $address): void {
+        $query = (string) parse_url(goldenLink('redirect, paid, with an external_reference')['url'], PHP_URL_QUERY);
+        $options = ['context' => 'redirect'];
+
+        expect(returnLinks()->isValid($address . '?' . $query, $options))->toBeTrue()
+            ->and(returnLinks()->verify($address . '?' . $query, $options)->invoiceId)->toBe(returnLinks()->verify('https://shop.example/r?' . $query, $options)->invoiceId);
+    })->with([
+        'an = in the path' => 'https://shop.example/p=1',
+        'a ; in the path' => 'https://shop.example/a;b',
+        'a & in the path' => 'https://shop.example/a&b',
+        'an = in an app path' => 'myapp://r/p=1',
+        'an = in a root path' => '/p=1',
+    ]);
+
+    it('still refuses an = or a separator before the first ? when the text is not an address', function (string $prefix): void {
+        $query = (string) parse_url(goldenLink('redirect, paid, with an external_reference')['url'], PHP_URL_QUERY);
+
+        expect(returnLinks()->isValid($prefix . '?' . $query, ['context' => 'redirect']))->toBeFalse();
+    })->with([
+        'a pair' => 'p=1',
+        'a pair after a path' => 'r/p=1',
+        'a separator' => 'a;b',
+    ]);
+
     it('refuses a raw ? after the first one', function (): void {
         $query = (string) parse_url(goldenLink('redirect, paid, with an external_reference')['url'], PHP_URL_QUERY);
 

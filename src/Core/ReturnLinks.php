@@ -432,12 +432,13 @@ final class ReturnLinks
      * A link is refused when it holds a `#`. GetPayIn percent-encodes every
      * value it puts on a link, so a raw `#` is never part of a genuine query: it
      * could only start a fragment, which the `redirectionUrl` must not carry. A link is also
-     * refused when the text before its first `?` holds `=` or an
-     * `arg_separator.input` character: PHP reads that text as parameters, and it
-     * is not part of the query this class would verify. The text before the first
-     * `?` must be an address: it has to start with `scheme://` or with `/`, or
-     * the link is refused. A second `?` in the query is refused too, because the
-     * server percent-encodes every value, so a raw one is never genuine.
+     * refused when the text before its first `?` is not an address, which is
+     * what starts with `scheme://` or with `/`: PHP reads text that holds `=` or
+     * an `arg_separator.input` character as parameters, and it is not part of the
+     * query this class would verify. An address may hold `=` or a separator in
+     * its path (`https://shop.example/p=1?...`), because it is not read as
+     * parameters. A second `?` in the query is refused too, because the server
+     * percent-encodes every value, so a raw one is never genuine.
      *
      * @throws PaylinkSignatureException
      */
@@ -453,12 +454,8 @@ final class ReturnLinks
             return $link;
         }
 
-        if (preg_match('/[=' . preg_quote($this->argSeparators(), '/') . ']/', substr($link, 0, $mark)) === 1) {
-            $this->refuse('Return link has parameters before its "?".');
-        }
-
         if (preg_match('#^(?:[A-Za-z][A-Za-z0-9+.\-]*://|/)#', $link) !== 1) {
-            $this->refuse('Return link has text before its "?" that is not an address.');
+            $this->refuseTextBeforeQueryMark(substr($link, 0, $mark));
         }
 
         $query = substr($link, $mark + 1);
@@ -468,6 +465,22 @@ final class ReturnLinks
         }
 
         return $query;
+    }
+
+    /**
+     * Refuse the text before the first `?` of a link when it is not an address,
+     * naming whether PHP would read it as parameters or it is simply not an
+     * address.
+     *
+     * @throws PaylinkSignatureException
+     */
+    private function refuseTextBeforeQueryMark(string $text): never
+    {
+        if (preg_match('/[=' . preg_quote($this->argSeparators(), '/') . ']/', $text) === 1) {
+            $this->refuse('Return link has parameters before its "?".');
+        }
+
+        $this->refuse('Return link has text before its "?" that is not an address.');
     }
 
     /**
