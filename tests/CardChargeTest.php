@@ -337,3 +337,91 @@ describe('a 2xx answer that is not a JSON object', function (): void {
         }
     })->with(array_slice($bodies, 0, 4));
 });
+
+/**
+ * A charge answer that is accepted as JSON but carries no usable result leaves
+ * the outcome unknown: it throws an unconfirmed charge with the real status,
+ * never a completed charge with zero values or a plain error.
+ */
+describe('a charge answer without a usable result', function (): void {
+    $thrown = function (string $body, int $status): PaylinkChargeUnconfirmedException {
+        [$client, $transport] = chargeClient(new Response($status, $body), recordsAnswer(CHARGE_PAID, 201));
+
+        try {
+            $client->cards->charge([...CHARGE_BASE, ...CHARGE_AUTH], 'key-1');
+        } catch (PaylinkChargeUnconfirmedException $error) {
+            expect($transport->requests)->toHaveCount(1);
+
+            return $error;
+        }
+
+        throw new RuntimeException('A PaylinkChargeUnconfirmedException was expected.');
+    };
+
+    it('throws for a 202 success with an empty, list or non-array data', function (string $data) use ($thrown): void {
+        $error = $thrown('{"success":true,"data":' . $data . '}', 202);
+
+        expect($error->status)->toBe(202);
+    })->with([
+        'an empty array' => '[]',
+        'an empty object' => '{}',
+        'a list' => '[1,2]',
+        'a string' => '"x"',
+        'a number' => '7',
+        'null' => 'null',
+        'an object missing fields' => '{"invoice_id":1}',
+    ]);
+
+    it('throws for a step-up request with empty data or no data, with the real status', function (string $body) use ($thrown): void {
+        $error = $thrown($body, 202);
+
+        expect($error->status)->toBe(202);
+    })->with([
+        'empty data' => '{"status":"requires_authentication","success":false,"data":[]}',
+        'an empty object' => '{"status":"requires_authentication","success":false,"data":{}}',
+        'no data' => '{"status":"requires_authentication","success":false}',
+        'a list' => '{"status":"requires_authentication","success":false,"data":[1]}',
+    ]);
+
+    it('carries the real status when success is missing or not true', function (int $status, string $success) use ($thrown): void {
+        $body = json_encode(['data' => CHARGE_PAID['data']] + ($success === '' ? [] : ['success' => json_decode($success)]));
+        $error = $thrown((string) $body, $status);
+
+        expect($error->status)->toBe($status)
+            ->and($error->getMessage())->toContain((string) $status);
+
+        if ($status !== 202) {
+            expect($error->getMessage())->not->toContain('202');
+        }
+    })->with([
+        'a 200 with no success' => [200, ''],
+        'a 201 with success "no"' => [201, '"no"'],
+        'a 202 with success "yes"' => [202, '"yes"'],
+        'a 200 with success 1' => [200, '1'],
+    ]);
+
+    it('raises no PHP warning for any of these answers', function (): void {
+        $warnings = [];
+        set_error_handler(function (int $no, string $text) use (&$warnings): bool {
+            $warnings[] = $text;
+
+            return true;
+        });
+
+        try {
+            [$client] = chargeClient(new Response(202, '{"success":true,"data":[]}'));
+            expect(fn () => $client->cards->charge([...CHARGE_BASE, ...CHARGE_AUTH]))->toThrow(PaylinkChargeUnconfirmedException::class);
+        } finally {
+            restore_error_handler();
+        }
+
+        expect($warnings)->toBe([]);
+    });
+
+    it('still returns a completed charge and a step-up request', function (): void {
+        [$client] = chargeClient(recordsAnswer(CHARGE_PAID, 201), recordsAnswer(CHARGE_CHALLENGE, 202));
+
+        expect($client->cards->charge(CHARGE_BASE, 'k')['requiresAuthentication'])->toBeFalse()
+            ->and($client->cards->charge([...CHARGE_BASE, ...CHARGE_AUTH])['requiresAuthentication'])->toBeTrue();
+    });
+});

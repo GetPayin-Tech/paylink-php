@@ -31,6 +31,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A webhook for an invoice created with an `externalReference` signs `external_reference` after `message` on version 1 even when it carries no subscription or card block. Verification of such a webhook used to fail.
 - Text values are trimmed before they are signed and sent, the way the server trims them (white space and invisible characters such as a no-break space, zero-width space, byte order mark and the left-to-right and right-to-left marks), except `returnState`. A value with such a character at either end used to fail verification.
 - A billing `country` is matched without regard to case, and the upper-cased value is what gets signed and sent. `us` satisfied neither this SDK's check nor the server's, so the state and postal code were quietly dropped.
+- `cards->charge` throws `PaylinkChargeUnconfirmedException` with the status the server sent when a 2xx answer, 202 included, is not a usable charge result: `success` is not `true`, `data` is empty, a list or lacks a field of a charge answer, or a request to authenticate comes without its step-up details. It used to return a charge with zero values or throw a plain `PaylinkApiException`.
 - A blank idempotency key is no longer treated as a key: it is not sent and does not make a request retryable.
 - The README text on idempotency now describes what GetPayIn does: a payment with a reused key returns the first payment or is refused with 422 depending on the integration, a refund or recurring request is refused with 409.
 

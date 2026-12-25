@@ -66,11 +66,21 @@ final class RequestExecutor
 
     public function execute(RequestOptions $options): mixed
     {
+        return $this->answer($options)->body;
+    }
+
+    /**
+     * Execute a request like {@see execute()}, keeping the HTTP status of the
+     * successful answer beside its body, for a caller that has to carry the real
+     * status into an error of its own.
+     */
+    public function answer(RequestOptions $options): Answer
+    {
         $this->assertIdempotencyKey($options->idempotencyKey);
 
         return $this->logTimedAction(
             sprintf('%s %s', $options->method, $options->path),
-            fn (): mixed => $this->run($options),
+            fn (): Answer => $this->run($options),
         );
     }
 
@@ -84,7 +94,7 @@ final class RequestExecutor
      * warning; an exhausted transient failure at error. Non-retryable client
      * errors are re-thrown for the caller to handle without logging.
      */
-    private function run(RequestOptions $options): mixed
+    private function run(RequestOptions $options): Answer
     {
         $maxAttempts = $this->isReplaySafe($options) ? $this->config->maxRetries + 1 : 1;
 
@@ -232,7 +242,7 @@ final class RequestExecutor
     }
 
     /** Send one request and map the response onto the success envelope or an error. */
-    private function attempt(RequestOptions $options): mixed
+    private function attempt(RequestOptions $options): Answer
     {
         $url = $this->buildUrl($options->path, $options->query);
 
@@ -262,7 +272,7 @@ final class RequestExecutor
         $parsed = $this->safeJsonParse($response->body);
 
         if (is_array($parsed) && ! array_is_list($parsed) && in_array($response->status, $options->acceptStatuses, true)) {
-            return $parsed;
+            return new Answer($response->status, $parsed);
         }
 
         if (! $response->isSuccessful() || $this->isFailureEnvelope($parsed)) {
@@ -281,7 +291,7 @@ final class RequestExecutor
             throw $this->toMalformedSuccess($mode, $response->status, $parsed ?? $response->body);
         }
 
-        return $result;
+        return new Answer($response->status, $result);
     }
 
     /**

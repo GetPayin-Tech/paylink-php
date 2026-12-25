@@ -24,6 +24,9 @@ use GetPayin\Paylink\Core\PaylinkClient;
  */
 final class Cards
 {
+    /** The fields a completed charge answer carries in its `data`. */
+    private const CHARGE_FIELDS = ['invoice_id', 'invoice_number', 'amount', 'currency', 'paid_status', 'card_token'];
+
     public function __construct(
         private readonly Config $config,
         private readonly RequestExecutor $http,
@@ -110,7 +113,10 @@ final class Cards
      * A 2xx answer whose body is not a JSON object with its `data` throws
      * {@see PaylinkChargeUnconfirmedException} with the real status: the outcome
      * is unknown and the charge may have gone through, so check your records or
-     * the webhook before you charge again. It is never retried.
+     * the webhook before you charge again. It is never retried. So is a 2xx
+     * answer, 202 included, whose `success` is not `true`, whose `data` is empty,
+     * a list or missing a field of a charge answer, or that asks for
+     * authentication without its step-up details.
      *
      * A repeat of a charge whose first attempt was recorded throws
      * {@see PaylinkChargeAlreadySubmittedException}: treat the outcome as unknown
@@ -124,7 +130,7 @@ final class Cards
         $this->assertChargeParams($params);
 
         $spec = FieldOrders::cardCharge();
-        $answer = $this->http->object(new RequestOptions(
+        $reply = $this->http->answer(new RequestOptions(
             method: 'POST',
             path: $spec->path,
             body: SignRequest::build($spec, $params, $this->config->publicToken, $this->config->hashToken()),
@@ -134,19 +140,21 @@ final class Cards
             onMalformedSuccess: MalformedSuccess::ChargeUnconfirmed,
         ));
 
-        $data = isset($answer['data']) && is_array($answer['data']) ? $answer['data'] : null;
+        $answer = is_array($reply->body) ? $reply->body : [];
+        $data = isset($answer['data']) && is_array($answer['data']) && $answer['data'] !== [] && ! array_is_list($answer['data'])
+            ? $answer['data']
+            : null;
 
         if (($answer['status'] ?? null) === 'requires_authentication') {
-            return $this->toAuthenticationRequired($answer, $data);
+            return $this->toAuthenticationRequired($reply->status, $answer, $data);
         }
 
-        if (($answer['success'] ?? null) !== true || $data === null) {
-            throw new PaylinkChargeUnconfirmedException(
-                is_string($answer['message'] ?? null) ? $answer['message'] : 'The charge did not complete and did not ask for authentication.',
-                202,
-                null,
-                $answer,
-            );
+        if (($answer['success'] ?? null) !== true) {
+            throw $this->unconfirmedCharge($reply->status, $answer, 'did not complete and did not ask for authentication');
+        }
+
+        if ($data === null || array_diff(self::CHARGE_FIELDS, array_keys($data)) !== []) {
+            throw $this->unconfirmedCharge($reply->status, $answer, 'came back without its details');
         }
 
         return $this->toChargeResult($data);
@@ -245,14 +253,31 @@ final class Cards
     }
 
     /**
+     * The error for a charge answer that is neither a result nor a usable request
+     * to authenticate. The charge may have gone through, so it carries the real
+     * status and says what the answer lacked; the server's own message wins when
+     * it sent one.
+     *
+     * @param  array<string, mixed>  $answer
+     */
+    private function unconfirmedCharge(int $status, array $answer, string $lacked): PaylinkChargeUnconfirmedException
+    {
+        $message = is_string($answer['message'] ?? null) && $answer['message'] !== ''
+            ? $answer['message']
+            : "The charge answer ({$status}) {$lacked}, so the outcome is unknown and the charge may have gone through. Check your records or the webhook before you charge again.";
+
+        return new PaylinkChargeUnconfirmedException($message, $status, null, $answer);
+    }
+
+    /**
      * @param  array<string, mixed>  $answer
      * @param  array<string, mixed>|null  $data
      * @return array{requiresAuthentication: true, invoiceId: int, cardToken: string, stepUpUrl: string, accessToken: string, authenticationTransactionId: string, message: string|null}
      */
-    private function toAuthenticationRequired(array $answer, ?array $data): array
+    private function toAuthenticationRequired(int $status, array $answer, ?array $data): array
     {
         if ($data === null) {
-            throw new PaylinkApiException('The authentication step came back without its details.', 202, null, $answer);
+            throw $this->unconfirmedCharge($status, $answer, 'asked for authentication but came back without its details');
         }
 
         return [
