@@ -13,6 +13,8 @@ namespace GetPayin\Paylink\Core\Exceptions;
  * not a JSON object with its `data` (a page from a proxy, `{}`, a list, no
  * `data`), and `cards->charge` for a 202 that is neither a result nor a request
  * to authenticate. The card may already have been charged. It is not a decline.
+ * It is a {@see PaylinkOutcomeUnknownException}, so one `catch` covers it and
+ * {@see PaylinkChargeAlreadySubmittedException}.
  *
  * Treat the outcome as unknown. Check the payment against your own records or
  * wait for its webhook before you charge again. The SDK never retries this

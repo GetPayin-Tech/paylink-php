@@ -24,6 +24,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- A body cut off mid-transfer, or a timeout, is a `PaylinkConnectionException`. On a call the SDK never retries (`settle`, `void`, `reverseAuthorization`, or a charge or refund sent without an idempotency key), that means the outcome is unknown: the request may have reached the server, so check the payment before you repeat the call.
 - `payments->settle`, `payments->void` and `payments->reverseAuthorization` are never retried. The API does not read an `Idempotency-Key` on them, so a replay after a lost answer could act twice. A key counts as retry-safe only on `invoices->create`, `vcc->charge`, `cards->charge`, `payments->refund`, `recurring->create`, `products->create` and `customers->create`, the calls that honor it. If the answer to a settle is lost, call `payments->checkStatus` before you capture again.
 - Webhook verification now checks `signature_v2` whenever a delivery carries it. It signs each field by name, the event name and the kind of message: the event name is now authenticated, and a payload whose `signature_v2` does not verify is refused. A payload with `signature_v2` that does not verify is never retried against the version 1 signature.
 - The version 1 webhook check now holds `success`, `invoice_id`, `invoice_status` and `message` to the shapes GetPayIn really sends.
