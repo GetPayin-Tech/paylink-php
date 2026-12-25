@@ -94,11 +94,11 @@ describe('against links GetPayIn built', function (): void {
         expect(returnLinks()->isValid($case['url'], ['context' => SignatureContext::Redirect]))->toBeTrue();
     });
 
-    it('ignores a fragment and the parameters the merchant put on its own address', function (): void {
+    it('ignores the parameters the merchant put on its own address', function (): void {
         $case = goldenLink('redirect, paid, with an auth code');
 
         expect($case['url'])->toContain('order=5')
-            ->and(returnLinks()->isValid($case['url'] . '#section', ['context' => 'redirect']))->toBeTrue();
+            ->and(returnLinks()->isValid($case['url'], ['context' => 'redirect']))->toBeTrue();
     });
 
     it('verifies an app deep link whose empty message was dropped from the query', function (): void {
@@ -440,6 +440,39 @@ describe('text before the first question mark', function (): void {
 });
 
 /**
+ * GetPayIn percent-encodes every value it puts on a link, so a raw `#` is
+ * never part of a genuine query. It could only start a fragment, which a
+ * `redirectionUrl` must not carry.
+ */
+describe('a # in a string link', function (): void {
+    it('refuses a link that contains a #, wherever it sits', function (string $suffix): void {
+        $query = (string) parse_url(goldenLink('redirect, paid, with an external_reference')['url'], PHP_URL_QUERY);
+        $options = ['context' => 'redirect'];
+
+        expect(returnLinks()->isValid('https://shop.example/return?' . $query, $options))->toBeTrue()
+            ->and(returnLinks()->isValid('https://shop.example/return?' . $query . $suffix, $options))->toBeFalse()
+            ->and(returnLinks()->isValid($query . $suffix, $options))->toBeFalse();
+    })->with([
+        'an empty fragment' => '#',
+        'a fragment' => '#top',
+        'a fragment that looks like a query' => '#&success=1',
+        'a fragment that looks like a pair' => '#success=1',
+    ]);
+
+    it('refuses a link whose # comes before the ?', function (): void {
+        $query = (string) parse_url(goldenLink('redirect, paid, with an external_reference')['url'], PHP_URL_QUERY);
+
+        expect(returnLinks()->isValid('https://shop.example/return#x?' . $query, ['context' => 'redirect']))->toBeFalse();
+    });
+
+    it('accepts a value that carries an encoded #', function (): void {
+        $query = (string) parse_url(goldenLink('redirect, paid, with an external_reference')['url'], PHP_URL_QUERY);
+
+        expect(returnLinks()->isValid($query . '&note=a%23b', ['context' => 'redirect']))->toBeTrue();
+    });
+});
+
+/**
  * PHP stops registering parameters after `max_input_vars`, so a signed or read
  * parameter that comes after that many others never reaches the application,
  * while the link still carries it. The setting cannot change at runtime, so the
@@ -516,7 +549,7 @@ describe('pairs in any order', function (): void {
 
         foreach ([$query . '&' . $extra, $extra . '&' . $query, sortedQuery($query . '&' . $extra)] as $link) {
             expect(returnLinks()->isValid($link, $options))->toBeTrue()
-                ->and(returnLinks()->isValid('https://shop.example/return?' . $link . '#top', $options))->toBeTrue();
+                ->and(returnLinks()->isValid('https://shop.example/return?' . $link, $options))->toBeTrue();
         }
     })->with(['order=5', 'utm.source=mail', 'filter[x]=1', 'a+b=1']);
 

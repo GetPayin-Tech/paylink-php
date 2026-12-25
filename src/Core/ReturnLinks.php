@@ -28,7 +28,7 @@ use Psr\Log\LoggerInterface;
  *
  * The `redirectionUrl` you register must not contain a `#fragment`: the result
  * parameters are added to it as a query string, and a fragment is never sent to
- * your server. A fragment on a link you pass to {@see verify()} is ignored.
+ * your server. A string link that contains a `#` is refused.
  */
 final class ReturnLinks
 {
@@ -422,10 +422,13 @@ final class ReturnLinks
     }
 
     /**
-     * The query string of a link: drop a `#fragment`, then take what follows the
-     * first `?` (or the whole string when it has none).
+     * The query string of a link: what follows the first `?`, or the whole string
+     * when it has none.
      *
-     * A link is refused when the text before its first `?` holds `=` or an
+     * A link is refused when it holds a `#`. GetPayIn percent-encodes every
+     * value it puts on a link, so a raw `#` is never part of a genuine query: it
+     * could only start a fragment, which the `redirectionUrl` must not carry. A link is also
+     * refused when the text before its first `?` holds `=` or an
      * `arg_separator.input` character: PHP reads that text as parameters, and it
      * is not part of the query this class would verify.
      *
@@ -433,18 +436,21 @@ final class ReturnLinks
      */
     private function queryOf(string $link): string
     {
-        $withoutFragment = explode('#', $link, 2)[0];
-        $mark = strpos($withoutFragment, '?');
-
-        if ($mark === false) {
-            return $withoutFragment;
+        if (str_contains($link, '#')) {
+            $this->refuse('Return link contains a "#".');
         }
 
-        if (preg_match('/[=' . preg_quote($this->argSeparators(), '/') . ']/', substr($withoutFragment, 0, $mark)) === 1) {
+        $mark = strpos($link, '?');
+
+        if ($mark === false) {
+            return $link;
+        }
+
+        if (preg_match('/[=' . preg_quote($this->argSeparators(), '/') . ']/', substr($link, 0, $mark)) === 1) {
             $this->refuse('Return link has parameters before its "?".');
         }
 
-        return substr($withoutFragment, $mark + 1);
+        return substr($link, $mark + 1);
     }
 
     /**
