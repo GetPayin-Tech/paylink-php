@@ -63,7 +63,7 @@ final class FieldOrders
         return new EndpointSpec('POST', '/api/integration/refund', 'integration.refund', [
             new FieldSpec('invoiceId', 'invoice_id'),
             new FieldSpec('amount', 'amount'),
-        ]);
+        ], idempotent: true);
     }
 
     public static function paymentSettle(): EndpointSpec
@@ -106,7 +106,7 @@ final class FieldOrders
             new FieldSpec('country', 'country'),
             new FieldSpec('address', 'address'),
             new FieldSpec('city', 'city'),
-        ], countryStateBlock: true);
+        ], countryStateBlock: true, idempotent: true);
     }
 
     /**
@@ -145,7 +145,7 @@ final class FieldOrders
             new FieldSpec('country', 'country'),
             new FieldSpec('address', 'address'),
             new FieldSpec('city', 'city'),
-        ], countryStateBlock: true);
+        ], countryStateBlock: true, idempotent: true);
     }
 
     public static function cardRevoke(): EndpointSpec
@@ -172,6 +172,6 @@ final class FieldOrders
             new FieldSpec('externalReference', 'external_reference'),
             new FieldSpec('redirectionUrl', 'redirection_url'),
             new FieldSpec('webhookUrl', 'webhook_url'),
-        ]);
+        ], idempotent: true);
     }
 }

@@ -10,6 +10,10 @@ namespace GetPayin\Paylink\Core\Internal;
  * are bound to), the ordered `fields`, and `countryStateBlock`, which appends
  * the per-country state fields (us_state/canada_state + postal_code) after
  * `fields`.
+ * `idempotent` marks an endpoint that honors the `Idempotency-Key` header. Only
+ * on those does a key make a request safe to retry, and only those are sent the
+ * key: the API ignores it on settle, void and reverse, so sending one of
+ * those again after a lost answer could act twice.
  */
 final class EndpointSpec
 {
@@ -22,5 +26,6 @@ final class EndpointSpec
         public readonly string $operation,
         public readonly array $fields,
         public readonly bool $countryStateBlock = false,
+        public readonly bool $idempotent = false,
     ) {}
 }

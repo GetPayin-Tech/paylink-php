@@ -25,19 +25,21 @@ final class Payments
     ) {}
 
     /**
-     * Void a paid invoice (`POST /api/integration/void`).
+     * Void a paid invoice (`POST /api/integration/void`). Never retried: the API
+     * does not read an `Idempotency-Key` here, so a replay could act twice.
      *
      * @param  array<string, mixed>  $params
      * @return array{invoiceId: int, paidStatus: string, authCode: string|null}
      */
-    public function void(array $params, ?string $idempotencyKey = null): array
+    public function void(array $params): array
     {
-        return $this->mapPayment($this->send(FieldOrders::paymentVoid(), $params, $idempotencyKey));
+        return $this->mapPayment($this->send(FieldOrders::paymentVoid(), $params));
     }
 
     /**
      * Refund a paid invoice, full or partial (`POST /api/integration/refund`).
-     * Pass `$idempotencyKey` to make retries safe.
+     * Pass `$idempotencyKey` to make retries safe: the API honors it here, and
+     * the same key with different terms is refused with 409.
      *
      * @param  array<string, mixed>  $params
      * @return array{invoiceId: int, paidStatus: string, authCode: string|null, refundAmount: int|null}
@@ -53,25 +55,29 @@ final class Payments
     }
 
     /**
-     * Capture an authorized invoice (`POST /api/integration/settle`).
+     * Capture an authorized invoice (`POST /api/integration/settle`). Never
+     * retried: the API does not read an `Idempotency-Key` here, so a replay after
+     * a lost answer could capture twice. If the answer is lost, call
+     * {@see checkStatus()} before you capture again.
      *
      * @param  array<string, mixed>  $params
      * @return array{invoiceId: int, paidStatus: string, authCode: string|null}
      */
-    public function settle(array $params, ?string $idempotencyKey = null): array
+    public function settle(array $params): array
     {
-        return $this->mapPayment($this->send(FieldOrders::paymentSettle(), $params, $idempotencyKey));
+        return $this->mapPayment($this->send(FieldOrders::paymentSettle(), $params));
     }
 
     /**
      * Reverse an authorization hold (`POST /api/integration/reverse-authorization`).
+     * Never retried: the API does not read an `Idempotency-Key` here.
      *
      * @param  array<string, mixed>  $params
      * @return array{invoiceId: int, paidStatus: string, authCode: string|null}
      */
-    public function reverseAuthorization(array $params, ?string $idempotencyKey = null): array
+    public function reverseAuthorization(array $params): array
     {
-        return $this->mapPayment($this->send(FieldOrders::paymentReverseAuthorization(), $params, $idempotencyKey));
+        return $this->mapPayment($this->send(FieldOrders::paymentReverseAuthorization(), $params));
     }
 
     /**
@@ -82,16 +88,16 @@ final class Payments
      * @param  array<string, mixed>  $params
      * @return array{invoiceId: int, paidStatus: string, authCode: string|null}
      */
-    public function checkStatus(array $params, ?string $idempotencyKey = null): array
+    public function checkStatus(array $params): array
     {
-        return $this->mapPayment($this->send(FieldOrders::paymentCheckStatus(), $params, $idempotencyKey, replaySafe: true));
+        return $this->mapPayment($this->send(FieldOrders::paymentCheckStatus(), $params, replaySafe: true));
     }
 
     /**
      * @param  array<string, mixed>  $params
      * @return array<string, mixed>
      */
-    private function send(EndpointSpec $spec, array $params, ?string $idempotencyKey, bool $replaySafe = false): array
+    private function send(EndpointSpec $spec, array $params, ?string $idempotencyKey = null, bool $replaySafe = false): array
     {
         $body = SignRequest::build($spec, $params, $this->config->publicToken, $this->config->hashToken());
 
@@ -99,7 +105,7 @@ final class Payments
             method: 'POST',
             path: $spec->path,
             body: $body,
-            idempotencyKey: $idempotencyKey,
+            idempotencyKey: $spec->idempotent ? $idempotencyKey : null,
             replaySafe: $replaySafe ?: null,
         ));
     }

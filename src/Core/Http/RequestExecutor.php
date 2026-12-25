@@ -7,8 +7,14 @@ namespace GetPayin\Paylink\Core\Http;
 use GetPayin\Paylink\Core\Concerns\LogsAction;
 use GetPayin\Paylink\Core\Config;
 use GetPayin\Paylink\Core\Exceptions\PaylinkApiException;
+use GetPayin\Paylink\Core\Exceptions\PaylinkChargeAlreadySubmittedException;
+use GetPayin\Paylink\Core\Exceptions\PaylinkChargeUnconfirmedException;
+use GetPayin\Paylink\Core\Exceptions\PaylinkConflictException;
 use GetPayin\Paylink\Core\Exceptions\PaylinkConnectionException;
 use GetPayin\Paylink\Core\Exceptions\PaylinkException;
+use GetPayin\Paylink\Core\Exceptions\PaylinkIdempotencyKeyException;
+use GetPayin\Paylink\Core\Exceptions\PaylinkNotFoundException;
+use GetPayin\Paylink\Core\Exceptions\PaylinkValidationException;
 use GetPayin\Paylink\Core\Version;
 use JsonException;
 use Psr\Log\LoggerInterface;
@@ -23,7 +29,13 @@ use Psr\Log\LoggerInterface;
  * backoff and full jitter, honoring `Retry-After` when the server sends it. A
  * request is only ever replayed when doing so cannot double-charge: GETs,
  * requests carrying an `Idempotency-Key`, and calls explicitly flagged
- * `replaySafe`. A bare `vcc.charge` or `cards.charge` is NEVER retried.
+ * `replaySafe`. A bare `vcc.charge` or `cards.charge` is NEVER retried. The
+ * resources pass a key only to endpoints that honor it; settle, void and
+ * reverse never carry one, so they are never replayed.
+ *
+ * An `Idempotency-Key` GetPayIn would refuse (not printable ASCII, or longer
+ * than 64 characters) is refused here with {@see PaylinkValidationException}
+ * before anything is sent.
  */
 final class RequestExecutor
 {
@@ -31,10 +43,30 @@ final class RequestExecutor
 
     private const RETRY_MAX_DELAY_MS = 8_000;
 
+    /** The longest `Idempotency-Key` the API accepts, counted in characters. */
+    public const MAX_IDEMPOTENCY_KEY_LENGTH = 64;
+
+    /**
+     * The sentence GetPayIn gives, in English whatever the request language,
+     * when a charge repeats an idempotency key whose first attempt was recorded
+     * without a paid result. GetPayIn always sends it in English.
+     */
+    private const CHARGE_ALREADY_SUBMITTED_MESSAGE = 'This charge was already submitted with the same idempotency key.';
+
+    /**
+     * A key a header can carry unchanged: printable ASCII (0x21 to 0x7E), with
+     * spaces allowed only between visible characters, because a client strips
+     * them from the ends of a header value and the key sent would differ from the
+     * key held. `\z` rather than `$`, which would also accept a trailing newline.
+     */
+    private const IDEMPOTENCY_KEY_PATTERN = '/^[\x21-\x7E](?:[\x20-\x7E]*[\x21-\x7E])?\z/';
+
     public function __construct(private readonly Config $config) {}
 
     public function execute(RequestOptions $options): mixed
     {
+        $this->assertIdempotencyKey($options->idempotencyKey);
+
         return $this->logTimedAction(
             sprintf('%s %s', $options->method, $options->path),
             fn (): mixed => $this->run($options),
@@ -118,7 +150,44 @@ final class RequestExecutor
      */
     private function isReplaySafe(RequestOptions $options): bool
     {
-        return $options->replaySafe ?? ($options->method === 'GET' || $options->idempotencyKey !== null);
+        return $options->replaySafe ?? ($options->method === 'GET' || $this->hasIdempotencyKey($options));
+    }
+
+    /**
+     * Whether the request carries a usable `Idempotency-Key`. GetPayIn treats a
+     * blank one as no key, so a blank key neither makes a retry safe nor is sent.
+     */
+    private function hasIdempotencyKey(RequestOptions $options): bool
+    {
+        return $options->idempotencyKey !== null && trim($options->idempotencyKey) !== '';
+    }
+
+    /**
+     * Refuse an `Idempotency-Key` that cannot be sent as written or that the
+     * server would refuse, before anything is sent. A blank key is no key and
+     * passes. The limit is 64 characters.
+     *
+     * @throws PaylinkValidationException
+     */
+    private function assertIdempotencyKey(?string $key): void
+    {
+        if ($key === null || trim($key) === '') {
+            return;
+        }
+
+        if (preg_match(self::IDEMPOTENCY_KEY_PATTERN, $key) !== 1) {
+            throw new PaylinkValidationException(
+                'The idempotency key must be printable ASCII, with no space or control character at either end.',
+                'idempotencyKey',
+            );
+        }
+
+        if (strlen($key) > self::MAX_IDEMPOTENCY_KEY_LENGTH) {
+            throw new PaylinkValidationException(
+                'The idempotency key must not exceed ' . self::MAX_IDEMPOTENCY_KEY_LENGTH . ' characters.',
+                'idempotencyKey',
+            );
+        }
     }
 
     /** Whether the failure is worth another attempt (429, 5xx, or a connection error). */
@@ -173,7 +242,7 @@ final class RequestExecutor
             $body = json_encode($options->body ?? (object) [], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         }
 
-        if ($options->idempotencyKey !== null) {
+        if ($options->idempotencyKey !== null && $this->hasIdempotencyKey($options)) {
             $headers['Idempotency-Key'] = $options->idempotencyKey;
         }
 
@@ -269,8 +338,47 @@ final class RequestExecutor
             ?? "PayLink API request failed with status {$status}.";
 
         $errors = isset($envelope['errors']) && is_array($envelope['errors']) ? $envelope['errors'] : null;
+        $raw = $parsed ?? $rawText;
 
-        return new PaylinkApiException($message, $status, $errors, $parsed ?? $rawText, $retryAfterMs);
+        if ($status === 404) {
+            return new PaylinkNotFoundException($message, $status, $errors, $raw, $retryAfterMs);
+        }
+
+        if ($status === 409) {
+            return new PaylinkConflictException($message, $status, $errors, $raw, $retryAfterMs);
+        }
+
+        if ($status === 422 && ($envelope['unconfirmed'] ?? null) === true) {
+            return new PaylinkChargeUnconfirmedException($message, $status, $errors, $raw, $retryAfterMs);
+        }
+
+        $keyReason = $status === 422 ? $this->firstErrorOf($errors, 'idempotency_key') : null;
+
+        if ($keyReason !== null) {
+            return new PaylinkIdempotencyKeyException($keyReason, $status, $errors, $raw, $retryAfterMs);
+        }
+
+        if ($status === 422 && $message === self::CHARGE_ALREADY_SUBMITTED_MESSAGE && ($errors === null || $errors === [])) {
+            return new PaylinkChargeAlreadySubmittedException($message, $status, $errors, $raw, $retryAfterMs);
+        }
+
+        return new PaylinkApiException($message, $status, $errors, $raw, $retryAfterMs);
+    }
+
+    /**
+     * The first message GetPayIn gave for one field, or null when it gave none.
+     *
+     * @param  array<string, mixed>|null  $errors
+     */
+    private function firstErrorOf(?array $errors, string $field): ?string
+    {
+        $value = $errors[$field] ?? null;
+
+        if (is_array($value)) {
+            return $this->firstString(...array_values($value));
+        }
+
+        return $this->firstString($value);
     }
 
     /** The first non-empty string among the arguments, or null. */

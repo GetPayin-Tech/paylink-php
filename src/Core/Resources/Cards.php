@@ -84,14 +84,16 @@ final class Cards
     }
 
     /**
-     * Revoke a vaulted card token (`POST /api/v2/integration/tokens/revoke`). Idempotent.
+     * Revoke a saved card token (`POST /api/v2/integration/tokens/revoke`).
+     * Revoking twice has the same effect as once, but the call carries no
+     * idempotency key and the SDK does not retry it.
      *
      * @param  array<string, mixed>  $params
      * @return array{message: string}
      */
-    public function revoke(array $params, ?string $idempotencyKey = null): array
+    public function revoke(array $params): array
     {
-        $data = $this->send(FieldOrders::cardRevoke(), $params, $idempotencyKey);
+        $data = $this->send(FieldOrders::cardRevoke(), $params, null);
 
         return ['message' => isset($data['message']) ? (string) $data['message'] : 'Token revoked.'];
     }
@@ -108,7 +110,7 @@ final class Cards
             method: 'POST',
             path: $spec->path,
             body: $body,
-            idempotencyKey: $idempotencyKey,
+            idempotencyKey: $spec->idempotent ? $idempotencyKey : null,
         ));
     }
 }
