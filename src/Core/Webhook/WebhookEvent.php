@@ -16,6 +16,10 @@ namespace GetPayin\Paylink\Core\Webhook;
  * under version 2, which binds each value to its field (the text the payload
  * claims is in `unverifiedMessage`), and the fields after it stay on `raw` only.
  *
+ * `eventTriggeredAt`, `timezone`, `authCode`, `refundAmount` and `refundCurrency`
+ * are delivered outside both signatures. Read them as information, not proof; for
+ * a refund, confirm the amount with `payments->checkStatus` if it matters.
+ *
  * The card properties are filled only on `card_token.created`, and only once the
  * card was actually vaulted: a `card_token.failed` event carries the tokenisation
  * and nothing else. They sit after `raw` so that positional construction of an
@@ -48,6 +52,8 @@ final class WebhookEvent
         public readonly int $signatureVersion = 2,
         public readonly ?string $unverifiedEvent = null,
         public readonly ?string $unverifiedMessage = null,
+        public readonly ?string $refundAmount = null,
+        public readonly ?string $refundCurrency = null,
     ) {}
 
     /**

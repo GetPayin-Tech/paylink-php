@@ -387,8 +387,8 @@ final class Webhooks
     /**
      * The event for a payload whose version 2 signature verified. Every field of
      * the payload that the signature covers is authenticated, the event name
-     * included. `eventTriggeredAt`, `timezone` and `authCode` are delivered
-     * outside the signature and are not.
+     * included. `eventTriggeredAt`, `timezone`, `authCode`, `refundAmount` and
+     * `refundCurrency` are delivered outside the signature and are not.
      *
      * @param  array<string, mixed>  $payload
      */
@@ -414,6 +414,8 @@ final class Webhooks
             cardExpMonth: $this->text($payload, 'card_exp_month'),
             cardExpYear: $this->text($payload, 'card_exp_year'),
             signatureVersion: 2,
+            refundAmount: $this->text($payload, 'refund_amount'),
+            refundCurrency: $this->text($payload, 'refund_currency'),
         );
     }
 

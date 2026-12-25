@@ -123,6 +123,29 @@ it('exposes the refund extras as unsigned information', function (): void {
 
     expect($event->authCode)->toBe('A1B2C3')
         ->and($event->externalReference)->toBe('1057')
+        ->and($event->refundAmount)->toBe('10.50')
+        ->and($event->refundCurrency)->toBe('EGP')
+        ->and($event->raw['refund_amount'])->toBe('10.50');
+});
+
+it('does not sign the refund extras', function (): void {
+    $payload = serverWebhook('invoice.refunded');
+
+    expect(webhooksFor()->isValid([...$payload, 'refund_amount' => '99.00', 'refund_currency' => 'USD']))->toBeTrue()
+        ->and(webhooksFor()->isValid(withoutV2([...$payload, 'refund_amount' => '99.00'])))->toBeTrue();
+});
+
+it('reads a refund amount that arrives as a number', function (): void {
+    $event = webhooksFor()->verify([...serverWebhook('invoice.refunded'), 'refund_amount' => 10.5]);
+
+    expect($event->refundAmount)->toBe('10.5');
+});
+
+it('leaves the refund extras null when only version 1 vouched for the payload', function (): void {
+    $event = webhooksFor()->verify(withoutV2(serverWebhook('invoice.refunded')));
+
+    expect($event->refundAmount)->toBeNull()
+        ->and($event->refundCurrency)->toBeNull()
         ->and($event->raw['refund_amount'])->toBe('10.50');
 });
 
