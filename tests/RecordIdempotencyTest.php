@@ -72,7 +72,7 @@ it('makes no key for update, delete or reads', function (): void {
     [$client, $transport] = recordsClient(
         recordsAnswer(['success' => true, 'data' => []]),
         recordsAnswer(['success' => true, 'data' => ['deleted' => true]]),
-        recordsAnswer(['success' => true, 'data' => []]),
+        recordsAnswer(['success' => true, 'data' => ['id' => 'p1']]),
     );
 
     $client->products->update('p1', ['name' => 'X']);

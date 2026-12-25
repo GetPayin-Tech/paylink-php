@@ -31,7 +31,7 @@ function recordAnswer(string $method): Response
         'delete' => ['success' => true, 'data' => ['deleted' => true]],
         'stats', 'retrieveStats' => ['success' => true, 'data' => ['range' => $range]],
         'top' => ['success' => true, 'data' => ['range' => $range, 'limit' => 10, 'products' => [], 'customers' => []]],
-        default => ['success' => true, 'data' => []],
+        default => ['success' => true, 'data' => ['id' => 'p1']],
     }));
 }
 

@@ -9,6 +9,7 @@ use GetPayin\Paylink\Core\Exceptions\PaylinkApiException;
 use GetPayin\Paylink\Core\Exceptions\PaylinkChargeAlreadySubmittedException;
 use GetPayin\Paylink\Core\Exceptions\PaylinkChargeUnconfirmedException;
 use GetPayin\Paylink\Core\Exceptions\PaylinkValidationException;
+use GetPayin\Paylink\Core\Http\MalformedSuccess;
 use GetPayin\Paylink\Core\Http\RequestExecutor;
 use GetPayin\Paylink\Core\Http\RequestOptions;
 use GetPayin\Paylink\Core\Internal\FieldOrders;
@@ -73,7 +74,7 @@ final class Vcc
             path: $spec->path,
             body: $body,
             idempotencyKey: $idempotencyKey,
-            unconfirmedOnMalformedSuccess: true,
+            onMalformedSuccess: MalformedSuccess::ChargeUnconfirmed,
         ));
 
         return [

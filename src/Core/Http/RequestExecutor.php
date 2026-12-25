@@ -14,6 +14,7 @@ use GetPayin\Paylink\Core\Exceptions\PaylinkConnectionException;
 use GetPayin\Paylink\Core\Exceptions\PaylinkException;
 use GetPayin\Paylink\Core\Exceptions\PaylinkIdempotencyKeyException;
 use GetPayin\Paylink\Core\Exceptions\PaylinkNotFoundException;
+use GetPayin\Paylink\Core\Exceptions\PaylinkOutcomeUnknownException;
 use GetPayin\Paylink\Core\Exceptions\PaylinkValidationException;
 use GetPayin\Paylink\Core\Version;
 use JsonException;
@@ -197,6 +198,10 @@ final class RequestExecutor
             return true;
         }
 
+        if ($error instanceof PaylinkOutcomeUnknownException) {
+            return false;
+        }
+
         if ($error instanceof PaylinkApiException) {
             return $error->status === 429 || $error->status >= 500;
         }
@@ -256,7 +261,7 @@ final class RequestExecutor
 
         $parsed = $this->safeJsonParse($response->body);
 
-        if (is_array($parsed) && in_array($response->status, $options->acceptStatuses, true)) {
+        if (is_array($parsed) && ! array_is_list($parsed) && in_array($response->status, $options->acceptStatuses, true)) {
             return $parsed;
         }
 
@@ -270,17 +275,45 @@ final class RequestExecutor
         }
 
         $result = $this->successResult($options, $parsed);
+        $mode = $options->onMalformedSuccess ?? ($options->method === 'GET' ? MalformedSuccess::Read : MalformedSuccess::Lenient);
 
-        if ($options->unconfirmedOnMalformedSuccess && ! $this->isObjectAnswer($options, $result)) {
-            throw new PaylinkChargeUnconfirmedException(
-                "The GetPayIn API answered {$response->status} with a body that is not a JSON object, so the outcome of the call is unknown and the charge may have gone through. Check your records or the webhook before you charge again.",
-                $response->status,
-                null,
-                $parsed ?? $response->body,
-            );
+        if (! $this->isObjectAnswer($options, $mode, $parsed, $result)) {
+            throw $this->toMalformedSuccess($mode, $response->status, $parsed ?? $response->body);
         }
 
         return $result;
+    }
+
+    /**
+     * The error for a 2xx answer that is not a JSON object holding a `data`
+     * object. A charge says the card may have been charged, a settle, void,
+     * reverse or refund says the outcome is unknown, and a read is a plain error.
+     * All carry the real status.
+     */
+    private function toMalformedSuccess(MalformedSuccess $mode, int $status, mixed $raw): PaylinkApiException
+    {
+        $what = "The GetPayIn API answered {$status} with a body that is not a JSON object with its data";
+
+        return match ($mode) {
+            MalformedSuccess::ChargeUnconfirmed => new PaylinkChargeUnconfirmedException(
+                "{$what}, so the outcome of the call is unknown and the charge may have gone through. Check your records or the webhook before you charge again.",
+                $status,
+                null,
+                $raw,
+            ),
+            MalformedSuccess::OutcomeUnknown => new PaylinkOutcomeUnknownException(
+                "{$what}, so the outcome of the call is unknown and it may have taken effect. Check the payment with checkStatus or the webhook before you repeat it.",
+                $status,
+                null,
+                $raw,
+            ),
+            MalformedSuccess::Read, MalformedSuccess::Lenient => new PaylinkApiException(
+                "{$what}.",
+                $status,
+                null,
+                $raw,
+            ),
+        };
     }
 
     /** What a successful answer resolves with: the whole envelope, its `data`, or the whole body. */
@@ -298,16 +331,29 @@ final class RequestExecutor
     }
 
     /**
-     * Whether a successful answer is a JSON object, and, for an envelope answer,
-     * carries a `data` object too. A JSON list (an empty one included, which is what `{}` decodes to) or a scalar is not an object.
+     * Whether a successful answer is usable. `Lenient` takes any array. The other
+     * modes need a JSON object that holds a `data` object: a list (an empty one
+     * included, which is what `{}` decodes to), a scalar, no `data` and a null
+     * `data` all fail. A `Read` envelope answer may hold a list in `data`, which
+     * is what a list call returns.
      */
-    private function isObjectAnswer(RequestOptions $options, mixed $result): bool
+    private function isObjectAnswer(RequestOptions $options, MalformedSuccess $mode, mixed $parsed, mixed $result): bool
     {
-        if (! is_array($result) || array_is_list($result)) {
+        if ($mode === MalformedSuccess::Lenient) {
+            return is_array($result);
+        }
+
+        if (! is_array($parsed) || array_is_list($parsed)) {
             return false;
         }
 
-        return ! $options->envelope || (is_array($result['data'] ?? null) && ! array_is_list($result['data']));
+        $data = $parsed['data'] ?? null;
+
+        if (! is_array($data)) {
+            return false;
+        }
+
+        return ($mode === MalformedSuccess::Read && $options->envelope) || ! array_is_list($data);
     }
 
     /**

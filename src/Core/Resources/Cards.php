@@ -9,6 +9,7 @@ use GetPayin\Paylink\Core\Exceptions\PaylinkApiException;
 use GetPayin\Paylink\Core\Exceptions\PaylinkChargeAlreadySubmittedException;
 use GetPayin\Paylink\Core\Exceptions\PaylinkChargeUnconfirmedException;
 use GetPayin\Paylink\Core\Exceptions\PaylinkValidationException;
+use GetPayin\Paylink\Core\Http\MalformedSuccess;
 use GetPayin\Paylink\Core\Http\RequestExecutor;
 use GetPayin\Paylink\Core\Http\RequestOptions;
 use GetPayin\Paylink\Core\Internal\EndpointSpec;
@@ -130,7 +131,7 @@ final class Cards
             idempotencyKey: $spec->idempotent ? $idempotencyKey : null,
             envelope: true,
             acceptStatuses: [202],
-            unconfirmedOnMalformedSuccess: true,
+            onMalformedSuccess: MalformedSuccess::ChargeUnconfirmed,
         ));
 
         $data = isset($answer['data']) && is_array($answer['data']) ? $answer['data'] : null;
@@ -140,7 +141,7 @@ final class Cards
         }
 
         if (($answer['success'] ?? null) !== true || $data === null) {
-            throw new PaylinkApiException(
+            throw new PaylinkChargeUnconfirmedException(
                 is_string($answer['message'] ?? null) ? $answer['message'] : 'The charge did not complete and did not ask for authentication.',
                 202,
                 null,
@@ -222,7 +223,7 @@ final class Cards
             path: $spec->path,
             body: $body,
             idempotencyKey: $spec->idempotent ? $idempotencyKey : null,
-            unconfirmedOnMalformedSuccess: $movesMoney,
+            onMalformedSuccess: $movesMoney ? MalformedSuccess::ChargeUnconfirmed : null,
         ));
     }
 

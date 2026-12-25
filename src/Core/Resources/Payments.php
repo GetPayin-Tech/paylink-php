@@ -5,6 +5,10 @@ declare(strict_types=1);
 namespace GetPayin\Paylink\Core\Resources;
 
 use GetPayin\Paylink\Core\Config;
+use GetPayin\Paylink\Core\Exceptions\PaylinkApiException;
+use GetPayin\Paylink\Core\Exceptions\PaylinkConnectionException;
+use GetPayin\Paylink\Core\Exceptions\PaylinkOutcomeUnknownException;
+use GetPayin\Paylink\Core\Http\MalformedSuccess;
 use GetPayin\Paylink\Core\Http\RequestExecutor;
 use GetPayin\Paylink\Core\Http\RequestOptions;
 use GetPayin\Paylink\Core\Internal\EndpointSpec;
@@ -26,7 +30,11 @@ final class Payments
 
     /**
      * Void a paid invoice (`POST /api/integration/void`). Never retried: the API
-     * does not read an `Idempotency-Key` here, so a replay could act twice.
+     * does not read an `Idempotency-Key` here, so a replay could act twice. A 2xx
+     * answer whose body is not a JSON object with its `data` throws
+     * {@see PaylinkOutcomeUnknownException} with the real status, and a
+     * {@see PaylinkConnectionException} leaves the outcome unknown too: check with
+     * {@see checkStatus()} before you void again.
      *
      * @param  array<string, mixed>  $params
      * @return array{invoiceId: int, paidStatus: string, authCode: string|null}
@@ -39,7 +47,11 @@ final class Payments
     /**
      * Refund a paid invoice, full or partial (`POST /api/integration/refund`).
      * Pass `$idempotencyKey` to make retries safe: the API honors it here, and
-     * the same key with different terms is refused with 409.
+     * the same key with different terms is refused with 409. A 2xx answer whose
+     * body is not a JSON object with its `data` throws
+     * {@see PaylinkOutcomeUnknownException} with the real status. Without a key a
+     * {@see PaylinkConnectionException} leaves the outcome unknown: check with
+     * {@see checkStatus()} before you refund again.
      *
      * `refundAmount` is the amount GetPayIn reports, in major units (`"10.5"`
      * is ten and a half), as text like the webhook's `refundAmount`. It is not
@@ -62,7 +74,10 @@ final class Payments
      * Capture an authorized invoice (`POST /api/integration/settle`). Never
      * retried: the API does not read an `Idempotency-Key` here, so a replay after
      * a lost answer could capture twice. If the answer is lost, call
-     * {@see checkStatus()} before you capture again.
+     * {@see checkStatus()} before you capture again. A 2xx answer whose body is
+     * not a JSON object with its `data` throws {@see PaylinkOutcomeUnknownException}
+     * with the real status, and a {@see PaylinkConnectionException} leaves the
+     * outcome unknown too.
      *
      * @param  array<string, mixed>  $params
      * @return array{invoiceId: int, paidStatus: string, authCode: string|null}
@@ -74,7 +89,10 @@ final class Payments
 
     /**
      * Reverse an authorization hold (`POST /api/integration/reverse-authorization`).
-     * Never retried: the API does not read an `Idempotency-Key` here.
+     * Never retried: the API does not read an `Idempotency-Key` here. A 2xx answer
+     * whose body is not a JSON object with its `data` throws
+     * {@see PaylinkOutcomeUnknownException} with the real status, and a
+     * {@see PaylinkConnectionException} leaves the outcome unknown too.
      *
      * @param  array<string, mixed>  $params
      * @return array{invoiceId: int, paidStatus: string, authCode: string|null}
@@ -87,21 +105,23 @@ final class Payments
     /**
      * Query the current gateway status of an invoice
      * (`POST /api/integration/check-status`). This is a pure read despite being a
-     * POST, so it is retried on transient failures.
+     * POST, so it is retried on transient failures. A 2xx answer whose body is not
+     * a JSON object with its `data` throws a plain {@see PaylinkApiException}
+     * with the real status.
      *
      * @param  array<string, mixed>  $params
      * @return array{invoiceId: int, paidStatus: string, authCode: string|null}
      */
     public function checkStatus(array $params): array
     {
-        return $this->mapPayment($this->send(FieldOrders::paymentCheckStatus(), $params, replaySafe: true));
+        return $this->mapPayment($this->send(FieldOrders::paymentCheckStatus(), $params, replaySafe: true, onMalformedSuccess: MalformedSuccess::Read));
     }
 
     /**
      * @param  array<string, mixed>  $params
      * @return array<string, mixed>
      */
-    private function send(EndpointSpec $spec, array $params, ?string $idempotencyKey = null, bool $replaySafe = false): array
+    private function send(EndpointSpec $spec, array $params, ?string $idempotencyKey = null, bool $replaySafe = false, MalformedSuccess $onMalformedSuccess = MalformedSuccess::OutcomeUnknown): array
     {
         $body = SignRequest::build($spec, $params, $this->config->publicToken, $this->config->hashToken());
 
@@ -111,6 +131,7 @@ final class Payments
             body: $body,
             idempotencyKey: $spec->idempotent ? $idempotencyKey : null,
             replaySafe: $replaySafe ?: null,
+            onMalformedSuccess: $onMalformedSuccess,
         ));
     }
 
