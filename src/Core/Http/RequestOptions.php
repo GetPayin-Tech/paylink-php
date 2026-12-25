@@ -7,17 +7,22 @@ namespace GetPayin\Paylink\Core\Http;
 /**
  * Options for a single API request.
  *
+ * - `method` is `GET`, `POST`, `PATCH` or `DELETE`.
  * - `path` begins with a slash, e.g. `/api/v2/integration/init`.
- * - `body` is the already string-coerced wire fields for POSTs.
- * - `query` holds query parameters (used for the recurring status GET).
+ * - `body` is the JSON body for POST and PATCH: wire fields, already trimmed and
+ *   coerced; a list stays a list.
+ * - `query` holds query parameters. GET and DELETE carry the token and
+ *   signatures here, because those methods have no body.
  * - `idempotencyKey` is sent as the `Idempotency-Key` header when provided.
  * - `replaySafe` overrides the default replay-safety rule; set `true` for POSTs
  *   that are pure reads (check-status) so they can be retried.
+ * - `envelope` resolves with the whole success envelope instead of its `data`,
+ *   for answers that carry more beside it (a list's `meta`).
  */
 final class RequestOptions
 {
     /**
-     * @param  array<string, string>|null  $body
+     * @param  array<string, mixed>|null  $body
      * @param  array<string, string>|null  $query
      */
     public function __construct(
@@ -27,5 +32,6 @@ final class RequestOptions
         public readonly ?array $query = null,
         public readonly ?string $idempotencyKey = null,
         public readonly ?bool $replaySafe = null,
+        public readonly bool $envelope = false,
     ) {}
 }

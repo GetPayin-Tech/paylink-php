@@ -237,7 +237,7 @@ final class RequestExecutor
         ];
         $body = null;
 
-        if ($options->method !== 'GET') {
+        if (in_array($options->method, ['POST', 'PATCH'], true)) {
             $headers['Content-Type'] = 'application/json';
             $body = json_encode($options->body ?? (object) [], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
         }
@@ -263,6 +263,10 @@ final class RequestExecutor
                 $response->body,
                 $this->parseRetryAfter($response->header('Retry-After')),
             );
+        }
+
+        if ($options->envelope) {
+            return $parsed;
         }
 
         if (is_array($parsed) && array_key_exists('data', $parsed)) {

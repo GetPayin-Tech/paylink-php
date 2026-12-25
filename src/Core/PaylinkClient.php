@@ -9,8 +9,10 @@ use GetPayin\Paylink\Core\Http\CurlTransport;
 use GetPayin\Paylink\Core\Http\RequestExecutor;
 use GetPayin\Paylink\Core\Http\Transport;
 use GetPayin\Paylink\Core\Resources\Cards;
+use GetPayin\Paylink\Core\Resources\Customers;
 use GetPayin\Paylink\Core\Resources\Invoices;
 use GetPayin\Paylink\Core\Resources\Payments;
+use GetPayin\Paylink\Core\Resources\Products;
 use GetPayin\Paylink\Core\Resources\Recurring;
 use GetPayin\Paylink\Core\Resources\Vcc;
 use Psr\Log\LoggerInterface;
@@ -24,6 +26,8 @@ use Psr\Log\LoggerInterface;
  * - `vcc` — server-to-server raw-card charges.
  * - `cards` — open hosted tokenization, charge, and revoke stored cards.
  * - `recurring` — create and manage recurring mandates.
+ * - `products` — your saved products: manage them and read their sales statistics.
+ * - `customers` — your saved customers: manage them and read their payment statistics.
  * - `webhooks` — verify inbound webhook signatures.
  * - `returnLinks` — verify the address a payer is sent back to after paying.
  *
@@ -45,6 +49,10 @@ final class PaylinkClient
     public readonly Cards $cards;
 
     public readonly Recurring $recurring;
+
+    public readonly Products $products;
+
+    public readonly Customers $customers;
 
     public readonly Webhooks $webhooks;
 
@@ -90,6 +98,8 @@ final class PaylinkClient
         $this->vcc = new Vcc($config, $http);
         $this->cards = new Cards($config, $http);
         $this->recurring = new Recurring($config, $http);
+        $this->products = new Products($config, $http);
+        $this->customers = new Customers($config, $http);
         $this->webhooks = new Webhooks($config);
         $this->returnLinks = new ReturnLinks($config);
     }
@@ -122,6 +132,18 @@ final class PaylinkClient
     public function recurring(): Recurring
     {
         return $this->recurring;
+    }
+
+    /** Accessor for {@see $products}; enables method-style and facade access. */
+    public function products(): Products
+    {
+        return $this->products;
+    }
+
+    /** Accessor for {@see $customers}; enables method-style and facade access. */
+    public function customers(): Customers
+    {
+        return $this->customers;
     }
 
     /** Accessor for {@see $webhooks}; enables method-style and facade access. */
