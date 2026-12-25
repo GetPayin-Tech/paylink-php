@@ -31,6 +31,13 @@ the order of keys in the endpoint's FormRequest `rules()` method**, minus
 vectors — the same file the JS SDK verifies against, generated from the PHP
 server — so any drift in field order or coercion fails the suite.
 
+Every signed request also carries `signature_v2`, which signs each value by name
+under the endpoint's operation name (`EndpointSpec::$operation`), sorted, with
+text trimmed the way GetPayIn trims it. `tests/fixtures/golden-signatures-v2.json`
+holds the version 2 vectors for requests, webhooks, return links, lists, products
+and customers. They are produced by GetPayIn and must not be edited by hand. The file must stay
+identical to the one the JS SDK uses.
+
 ## Conventions
 
 - `declare(strict_types=1)` in every file; explicit return types on every method.

@@ -24,12 +24,12 @@ use Psr\Log\LoggerInterface;
  * - `invoices` — create checkouts.
  * - `payments` — void, refund, settle, reverse authorization, and check status.
  * - `vcc` — server-to-server raw-card charges.
- * - `cards` — open hosted tokenization, charge, and revoke stored cards.
+ * - `cards`: open hosted tokenization, charge, and revoke stored cards.
  * - `recurring` — create and manage recurring mandates.
- * - `products` — your saved products: manage them and read their sales statistics.
- * - `customers` — your saved customers: manage them and read their payment statistics.
+ * - `products`: your saved products: manage them and read their sales statistics.
+ * - `customers`: your saved customers: manage them and read their payment statistics.
  * - `webhooks` — verify inbound webhook signatures.
- * - `returnLinks` — verify the address a payer is sent back to after paying.
+ * - `returnLinks`: verify the address a payer is sent back to after paying.
  *
  * The secret `hashToken` is server-side only; never expose it to a browser or
  * mobile app.

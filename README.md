@@ -5,7 +5,7 @@
 [![PHP](https://img.shields.io/packagist/php-v/getpayin/paylink.svg)](composer.json)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Official server-side PHP SDK for the PayLink payment integration API — hosted checkouts, payment operations, card tokens, recurring mandates, and webhook verification.
+Official server-side PHP SDK for the GetPayIn payment integration API: hosted checkouts, payment operations, card tokens, recurring mandates, saved products and customers, and webhook and return link verification.
 
 The SDK signs every request exactly the way the PayLink servers expect, so you never reproduce the HMAC signing rules yourself. It is **framework-agnostic** (plain PHP, Symfony, Laravel, a queue worker) with **no required Composer dependencies** beyond `ext-curl`, `ext-json`, and PSR-3.
 
@@ -76,6 +76,50 @@ Then embed the returned checkout URL on your page. The `<iframe>` needs `allow="
 
 Request parameters are passed as `camelCase` arrays; results come back as `camelCase` arrays.
 
+### Matching a payment to your order
+
+Pass your own id as `externalReference` (up to 255 characters). It comes back on every webhook and return link for the payment, **inside their signatures**, so you can find the order by it without keeping the invoice id. Several payments may carry one reference; it is not a deduplication key.
+
+Pass `returnState` (up to 128 letters, digits, `-` and `_`, and hard to guess) to get it back unchanged as `state` on the return link. It is **not signed**, so compare it with the value you stored: see [Return links](#return-links).
+
+```php
+$paylink->invoices->create([
+    /* customer + order fields */
+    'externalReference' => 'order-1057',
+    'returnState'       => bin2hex(random_bytes(16)),
+]);
+```
+
+### Charging a saved customer or saved products
+
+Save a customer with [`customers->create`](#customers) and pass its `id` as `customerId`: `firstName`, `lastName` and `email` are then optional, and the payment is that customer's. Without a `customerId` all three are required, and the SDK throws `PaylinkValidationException` naming the one that is missing. A blank `customerId` counts as not sent.
+
+Save products with [`products->create`](#products) and pass them as `items` instead of `orderTitle`, `orderAmount` and `currency`:
+
+```php
+$checkout = $paylink->invoices->create([
+    'customerId'     => $customer['id'],
+    'items'          => [
+        ['productId' => $beans['id'], 'quantity' => 2],
+        ['productId' => $grinder['id'], 'quantity' => 1],
+    ],
+    'redirectionUrl' => 'https://shop.example.com/return',
+]);
+```
+
+`items` takes 1 to 50 entries, each a product `id` and a whole `quantity` from 1 to 10000. The amount is the sum of price times quantity in the products' minor units, never rounded, and the checkout title is built from the product names. Every product must be priced in one currency. `currency` is optional with `items`; when you send it, it must be that currency. `orderTitle` and `orderAmount` are refused with `items`. The same `items` work on `cards->charge` (in place of `price`, `product` and `currency`) and on `vcc->charge` (in place of `price` and `product`, with `currencyId` optional).
+
+A call that does not use `customerId` or `items` sends exactly the body and version 1 signature it always sent.
+
+`invoices->create` also takes these, none of them signed:
+
+- `tokenize` keeps the payer's card as well as charging it (see [Keeping the card on a payment](#keeping-the-card-on-a-payment-the-payer-is-already-making)).
+- `tokenizationConsentText` is required to keep the card when `mode` is `fields`: the exact wording the payer agreed to.
+- `mode` is `redirect` (the default) or `fields`. With `fields` the result also carries a `fields` block for a browser integration that collects the card on your own page; `checkoutUrl` stays the fallback. That moves you from PCI SAQ A to SAQ A-EP, because your page owns the form.
+- `installmentsEnabled` with `installments` (2 to 24) offers the payment in installments.
+
+The result also carries `externalReference`, `tokenizationId` and the `fields` block when they apply.
+
 > Using Laravel? Don't construct the client by hand — **inject** the configured `PaylinkClient` from the container instead. See [Using it inside Laravel](#using-it-inside-laravel).
 
 ## Payment operations
@@ -88,7 +132,7 @@ $paylink->payments->reverseAuthorization(['invoiceId' => 12345]);
 $status = $paylink->payments->checkStatus(['invoiceId' => 12345]);
 // ['invoiceId' => 12345, 'paidStatus' => '...', 'authCode' => '...']
 
-// Refunds are idempotent when you pass an idempotency key — safe to retry:
+// Refunds are idempotent when you pass an idempotency key, so they are safe to retry:
 $refund = $paylink->payments->refund(
     ['invoiceId' => 12345, 'amount' => '10.50'],
     idempotencyKey: 'refund-order-1234',
@@ -96,39 +140,197 @@ $refund = $paylink->payments->refund(
 // ['invoiceId' => ..., 'paidStatus' => ..., 'authCode' => ..., 'refundAmount' => ...]
 ```
 
+`settle`, `void` and `reverseAuthorization` take no idempotency key (the API does not read one there) and are never retried. If the answer to a settle is lost, call `checkStatus` before you capture again.
+
 ## Card tokenization
 
-```php
-$result = $paylink->cards->tokenize([
-    'firstName'       => 'Jane',
-    'lastName'        => 'Doe',
-    'cardNumber'      => '4111111111111111',
-    'cardExpiryMonth' => '12',
-    'cardExpiryYear'  => '2030',
-    'cardCvv'         => '123',
-    'country'         => 'EG',
-    'address'         => '1 Main St',
-    'city'            => 'Cairo',
-]);
-$token = $result['token'];
+Cards are saved on GetPayIn's hosted page, so the card number never reaches your server. Open a tokenization, send the payer to its address, and take the card token from the `card_token.created` webhook:
 
+```php
+$tokenization = $paylink->cards->createTokenization([
+    'firstName'         => 'Jane',
+    'lastName'          => 'Doe',
+    'email'             => 'jane@example.com',
+    'externalReference' => 'customer-42-card', // your id; makes a retry safe
+    'redirectionUrl'    => 'https://shop.example.com/cards/return',
+    'webhookUrl'        => 'https://shop.example.com/webhooks/getpayin',
+]);
+
+// Send the payer here before $tokenization['expiresAt']:
+// $tokenization['tokenizationUrl'], $tokenization['status'] ('pending')
+```
+
+On the page the card is authorized for one unit of your currency (set `currency` to change it, in any case) to prove it is live, and the hold is released straight away: the payer is not charged. Then:
+
+- **The signed `card_token.created` webhook is the delivery to trust.** A run that cannot store the card raises `card_token.failed` instead.
+- A repeated call with the same `externalReference` returns the run already opened, or the card it produced (`status` `completed`, `cardToken` set), rather than putting a second hold on the payer.
+- The call is refused with `403` when card saving is not enabled for your account, and the SDK does not retry it on its own.
+
+> **Upgrading from 0.3:** `cards->tokenize`, which sent a card number from your server, is removed. The endpoint it called no longer exists, so every call failed. Use `cards->createTokenization` as above.
+
+Then charge the saved card, and revoke it when you are done with it:
+
+```php
 $paylink->cards->charge([
-    'cardToken' => $token,
+    'cardToken' => 'CRD-9a07', // from the card_token.created webhook
     'initiator' => 'merchant',
-    'firstName' => 'Jane',
-    'lastName'  => 'Doe',
     'currency'  => 'USD',
     'price'     => '100.00',
     'product'   => 'Monthly rebill',
-    'country'   => 'EG',
-    'address'   => '1 Main St',
-    'city'      => 'Cairo',
 ]);
 
-$paylink->cards->revoke(['cardToken' => $token]);
+$paylink->cards->revoke(['cardToken' => 'CRD-9a07']);
 ```
 
-For `US` and `CA` billing addresses, also pass the state fields the API requires: `usState` + `postalCode` (US) or `canadaState` + `postalCode` (CA).
+The cardholder name and the billing address are optional: left out, the charge uses the customer stored with the card. If you send a `country`, a `US` or `CA` address still needs its state fields (below). When the payer is present, pass `cvv` (3 or 4 digits, sent for this one charge and never stored) and what you know of their device: `customerIp`, `userAgent` and `deviceFingerprintId`.
+
+For `US` and `CA` billing addresses, also pass the state fields the API requires: `usState` + `postalCode` (US) or `canadaState` + `postalCode` (CA). The issuer checks both against the card, so the SDK throws `PaylinkValidationException`, naming the missing field, rather than send a charge it cannot verify. `country` is matched without regard to case and is upper-cased before signing, so `us` and `US` are the same country.
+
+### 3-D Secure on a stored card
+
+Ask for 3-D Secure when the payer is present. Four steps:
+
+```php
+// 1. Profile the payer's device. Nothing is charged.
+$setup = $paylink->cards->setupAuthentication(['cardToken' => 'CRD-9a07']);
+// In the payer's browser: load $setup['deviceDataCollectionUrl'] with $setup['accessToken'].
+
+// 2. Charge, passing the reference id and where the issuer returns the payer.
+$charge = $paylink->cards->charge([
+    'cardToken'                 => 'CRD-9a07',
+    'initiator'                 => 'customer',
+    'currency'                  => 'USD',
+    'price'                     => '100.00',
+    'product'                   => 'Order #4120',
+    'authenticationReferenceId' => $setup['referenceId'],
+    'authenticationReturnUrl'   => 'https://shop.example.com/3ds/return',
+    'authenticationChallenge'   => 'preference', // or 'mandate'; optional
+]);
+
+if ($charge['requiresAuthentication']) {
+    // 3. Nothing was charged and nothing was declined: the issuer wants the payer.
+    //    Post $charge['accessToken'] to $charge['stepUpUrl'] in the payer's browser.
+    //    When the payer comes back to your return URL:
+    $paid = $paylink->cards->completeAuthentication([
+        'cardToken'                   => 'CRD-9a07',
+        'invoiceId'                   => $charge['invoiceId'],
+        'authenticationTransactionId' => $charge['authenticationTransactionId'],
+    ]);
+    // 4. $paid['paidStatus']
+} else {
+    // The issuer did not challenge: the card was charged.
+}
+```
+
+Call `setupAuthentication` first: `authenticationReferenceId` comes from it, and `authenticationReferenceId` and `authenticationReturnUrl` go together (the SDK throws `PaylinkValidationException` when only one is set). A charge that sends neither never asks for 3-D Secure.
+
+The issuer's answer is a result, not an error: the API sends a charge that waits for the payer as HTTP 202 with `success` false, and `charge` returns it with `requiresAuthentication` true instead of throwing. Every other charge result carries `requiresAuthentication` false. A charge the issuer declines, or an authentication that fails, throws `PaylinkApiException` with status `422` and the gateway's reason in the message; it carries no invoice id, and `$error->raw['reason_code']` has the code. `charge` is retried only when you pass an idempotency key, which the API honors on this call; `setupAuthentication` and `completeAuthentication` are never retried.
+
+### Card data and PCI
+
+The hosted checkout (`invoices->create`) and hosted tokenization keep card data off your servers. `vcc->charge` is different: it takes the card number, expiry and security code in the call itself, so card data passes through your server and your PCI obligations are those of a merchant that handles it. Confirm with your acquirer before you use it, and never log the request.
+
+### Keeping the card on a payment the payer is already making
+
+When the payer is buying something, you do not need a separate run to store their card. Pass `tokenize => true` to `invoices->create` and one checkout does both: one authorization, the sale stands, and the card is saved from it.
+
+```php
+$checkout = $paylink->invoices->create([
+    'firstName'   => 'Jane',
+    'lastName'    => 'Doe',
+    'email'       => 'jane@example.com',
+    'orderTitle'  => 'Order #4120',
+    'orderAmount' => '250.00',
+    'currency'    => 'EGP',
+    'tokenize'    => true,
+]);
+
+// $checkout['tokenizationId'] identifies the run; the card itself arrives on the
+// card_token.created webhook, and you charge it later with cards->charge.
+```
+
+`tokenize` is **not part of the signature**, so an integration already live can start sending it without touching its signing code.
+
+The payer ticks a "save my card" consent on the checkout. It governs the card, not the sale: leaving it unticked still completes the payment and simply keeps no card. You hear either way: `card_token.created` carries the token, and a run that ends without one raises `card_token.failed`. Correlate both to the order by `invoice_id`.
+
+It requires card saving to be enabled for your account. The call is refused with `403` otherwise; no invoice is created when it is refused. With `mode` set to `fields` the payer ticks no box of ours, so pass `tokenizationConsentText`, the exact wording you showed them (the SDK throws `PaylinkValidationException` without it).
+
+## Products
+
+Save the things you sell, then charge them by id with `items`. Every call is signed with the version 2 signature, which the SDK always sends.
+
+```php
+$beans = $paylink->products->create([
+    'name'              => 'Coffee beans 1 kg',
+    'price'             => 12345, // an integer in minor units: 123.45. Never a decimal.
+    'currency'          => 'USD',
+    'description'       => 'Whole beans',
+    'unit'              => 'Box', // the name of one of your units, in any case
+    'images'            => ['https://cdn.example.com/beans.png'], // up to 8 HTTPS URLs
+    'externalReference' => 'sku-1001', // your own id, unique among your products
+]);
+
+$page = $paylink->products->list(['page' => 1, 'search' => 'coffee']);
+// $page['data']: list of products, $page['meta']: currentPage, lastPage, perPage, total
+
+$one = $paylink->products->retrieve($beans['id']);
+$paylink->products->update($beans['id'], ['price' => 11900, 'description' => '']); // '' clears
+$paylink->products->delete($beans['id']);
+```
+
+A page holds 20 products, oldest first. `search` matches part of the name and `externalReference` matches exactly. `update` takes any of the create fields (at least one); a field left out keeps its value, an empty string clears `description`, `unit` or `externalReference`, and a list of `images` replaces the whole list (`'images' => []` clears it).
+
+Statistics, with `from` and `to` as `YYYY-MM-DD` strings or date objects (a date object is read as its UTC day), and `granularity` (`day`, `week` or `month`, which needs both days, at most 366 days apart) to add a `series`:
+
+```php
+$paylink->products->stats(['from' => '2026-05-01', 'to' => '2026-05-31', 'granularity' => 'week']);
+// range, products, added, series (optional: periodStart, added)
+
+$paylink->products->retrieveStats($beans['id'], ['from' => '2026-05-01', 'to' => '2026-05-31']);
+// range, payRequests, quantitySold, revenue (currency, amount), firstSoldAt, lastSoldAt, series
+
+$paylink->products->top(['limit' => 5]); // limit 1 to 10
+// range, limit, products (product, quantitySold, revenue)
+```
+
+Money is a list of `['currency' => ..., 'amount' => ...]` in minor units, one entry per currency, never summed across currencies. `quantitySold` can have decimals.
+
+Errors are typed: a product that is not yours or does not exist throws `PaylinkNotFoundException` (404); a delete while a pay request or estimate still uses the product throws `PaylinkConflictException` (409), and its message says why; a rejected field, or an `externalReference` another product already has, throws `PaylinkApiException` with status 422 and the field in `errors`.
+
+## Customers
+
+The same surface for the people who pay you.
+
+```php
+$customer = $paylink->customers->create([
+    'firstName'         => 'John',
+    'lastName'          => 'Doe', // names hold letters and spaces only
+    'email'             => 'john.doe@example.com', // unique among your customers, deleted ones included
+    'phone'             => '+201000000000',
+    'currency'          => 'EGP', // defaults to your account currency
+    'externalReference' => 'crm-42',
+]);
+
+$paylink->customers->list(['search' => 'john', 'externalReference' => 'crm-42']);
+$paylink->customers->retrieve($customer['id']);
+$paylink->customers->update($customer['id'], ['phone' => '']);
+$paylink->customers->delete($customer['id']); // 409 while the customer has pay requests
+
+$paylink->customers->stats(['from' => '2026-01-01', 'to' => '2026-12-31', 'granularity' => 'month']);
+// range, customers, added, paying, series (optional: periodStart, added, paying)
+
+$paylink->customers->retrieveStats($customer['id']);
+// range, paymentsCount, paid, refunded, lastPaymentAt, openPayRequests, series
+
+$paylink->customers->top();
+// range, limit, customers (customer, paymentsCount, paid)
+```
+
+Pass the customer's `id` as `customerId` to `invoices->create` to start a payment for the customer. The customer needs a first name, a last name and an email for that; add them with `customers->update` first, or `invoices->create` is refused with a 422 under `customer_id`.
+
+### Creating safely
+
+`products->create` and `customers->create` take an idempotency key as their second argument. The same key with the same request returns the first record, so a retry never makes a second one. A reused key with a different request is always refused with 422 under `idempotency_key` (`PaylinkIdempotencyKeyException`). If you pass no key, the SDK makes one for the call and sends the same key on every retry after a timeout or a 5xx, so these two calls are retried safely without any work from you. Update and delete take no key and are not retried.
 
 ## Recurring mandates
 
@@ -155,17 +357,28 @@ $paylink->recurring->resume($mandate['mandateId']);
 $paylink->recurring->cancel($mandate['mandateId']);
 ```
 
+For an installment plan, let the payer pay early:
+
+```php
+$early = $paylink->recurring->payEarly($mandate['mandateId'], 'next'); // or 'remaining'
+// Send the payer to $early['checkoutUrl']. $early['amount'] is in minor units of $early['currency'].
+```
+
+`next` pays the next installment now and `remaining` pays everything still due. It is refused with `403` when installments are not enabled for your account, and with `422` when the plan cannot be paid early at this moment. The call carries no key and is not retried.
+
 ## Idempotency
 
-Retrying a write after a network error or timeout risks performing it twice. To make that safe, pass an `idempotencyKey` — the SDK sends it as the `Idempotency-Key` header and the server returns the original result instead of charging, refunding, or creating a second time. Keys are scoped per integration and capped at 64 characters.
+Retrying a write after a network error or timeout risks performing it twice. To make that safe, pass an `idempotencyKey`: the SDK sends it as the `Idempotency-Key` header. Keys are scoped per integration and capped at 64 characters of printable ASCII, with no space at either end; the SDK refuses any other key with `PaylinkValidationException` before anything is sent. A blank key counts as no key.
 
-| Endpoint            | A replay with the same key returns     |
-| ------------------- | -------------------------------------- |
-| `invoices->create`  | the original invoice and `checkoutUrl` |
-| `vcc->charge`       | the original charge                    |
-| `cards->charge`     | the original charge                    |
-| `payments->refund`  | the original refund                    |
-| `recurring->create` | the original mandate                   |
+What a reused key does depends on the call:
+
+| Call                                                       | Same key, same request               | Same key, different request                                                                                                                        |
+| ---------------------------------------------------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `invoices->create`, `vcc->charge`, `cards->charge` (payments) | the first payment, not charged again | **depends on the integration:** a newer integration refuses it with `422` under `idempotency_key`; an older one gets the first payment back anyway |
+| `payments->refund`, `recurring->create`                    | the first result                     | refused with `409`                                                                                                                                 |
+| `products->create`, `customers->create`                    | the first record                     | always refused with `422` under `idempotency_key`; the SDK makes a key when you pass none                                                          |
+
+Because an older integration quietly returns the first payment for a reused key, **send a new key for every new payment** whichever kind of integration you have. Only these calls honor the header, so only these take a key.
 
 ```php
 $paylink->vcc->charge([/* card + order fields */], idempotencyKey: 'vcc-order-1234');
@@ -173,19 +386,43 @@ $paylink->cards->charge([/* token + order fields */], idempotencyKey: 'tok-order
 $paylink->invoices->create([/* customer + order fields */], idempotencyKey: 'order-1234');
 ```
 
-Reusing a key with a _different_ request — for example `recurring->create` with changed terms, or `payments->refund` for a different amount — is rejected as a conflict: a `PaylinkApiException` whose `isIdempotencyConflict()` is true (HTTP 409). Only the endpoints above honor the header.
+The refusals are typed, and every one is still a `PaylinkApiException`:
+
+```php
+use GetPayin\Paylink\Core\Exceptions\PaylinkIdempotencyKeyException;
+
+try {
+    $paylink->invoices->create($order, idempotencyKey: $key);
+} catch (PaylinkIdempotencyKeyException $error) {
+    // The key was used for a different request (422): use a new key.
+    // $error->getMessage() is GetPayIn's sentence.
+}
+```
+
+A `cards->charge` or `vcc->charge` that is sent again after a timeout can be answered `422` with "This charge was already submitted with the same idempotency key." and no field errors. A `vcc->charge` sent with no key gets it too when it repeats the same card, amount, currency and purpose, because GetPayIn treats those repeats as the same charge. The SDK throws it as `PaylinkChargeAlreadySubmittedException`. It is not a decline: the first attempt was recorded and may still be running or waiting for the payer. Treat the outcome as unknown, and check the payment against your own records or wait for its webhook before you charge again. The SDK never retries it, and a new charge needs a new key.
+
+A `vcc->charge` answered `422` with `unconfirmed: true` (`charge_unconfirmed`) is thrown as `PaylinkChargeUnconfirmedException`. It means the bank never answered, or an earlier attempt for the same card and amount is still unanswered, so the card may already be charged. It is not a decline: treat the outcome as unknown and check your records or the webhook before you charge again. The SDK never retries it.
+
+## Signature versions
+
+Every signed request carries two signatures: `signature` (version 1, the values joined in a fixed order) and `signature_v2` (version 2, each value signed by name together with the endpoint it is for). The SDK sends both on every call, so one call works whether your integration still accepts version 1 or requires version 2. You do not choose or configure anything. Webhooks and return links carry both signatures too, and the SDK checks version 2 whenever it is present.
+
+Text values are trimmed the way GetPayIn trims them (white space and invisible characters such as a no-break space, a zero-width space and the left-to-right and right-to-left marks) before they are signed and sent. Products and customers are signed with version 2 only.
 
 ## Verifying webhooks
 
-Pass the **raw request body** (or a decoded array) to `verify()`. It recomputes the signature with your `hashToken` and compares in constant time, throwing `PaylinkSignatureException` on a mismatch.
+Pass the **raw request body** (or a decoded array) to `verify()`. Every delivery carries two signatures, and `verify` checks the stronger one:
+
+- `signature_v2` signs every field by name, **together with the event name**, and names the kind of message it is for. It is checked whenever it is present, and a mismatch is never retried against the older signature.
+- `signature` (version 1) does not cover the event name. Version 2 binds each value to its field and to the event, so the SDK trusts more fields under it. Version 1 is checked only when `signature_v2` is absent, and only against the exact shape GetPayIn sends.
 
 ```php
 use GetPayin\Paylink\Core\Exceptions\PaylinkSignatureException;
 use GetPayin\Paylink\Core\Webhook\WebhookEventType;
 
 try {
-    $event = $paylink->webhooks->verify(file_get_contents('php://input'));
-    // $event->event, $event->invoiceId, $event->success, $event->raw, ...
+    $event = $paylink->webhooks->verify(file_get_contents('php://input'), requireSignatureV2: true);
+    // $event->event, $event->invoiceId, $event->success, $event->externalReference, $event->raw, ...
 } catch (PaylinkSignatureException) {
     http_response_code(400);
     exit;
@@ -196,18 +433,56 @@ if ($event->type() === WebhookEventType::InvoicePaid) {
 }
 ```
 
+Pass `requireSignatureV2: true` once your deliveries carry it. Without it, a payload that arrives without `signature_v2` is judged by version 1, which cannot authenticate the event name.
+
+What you can trust on the result:
+
+- `$event->signatureVersion` is `2` or `1`. At **version 2**, every field the signature covers is verified, `event` included.
+- At **version 1**, only `success`, `invoiceId` and `invoiceStatus` are verified. `event` and `message` are `null`; the name and text the payload claims are on `unverifiedEvent` and `unverifiedMessage`. Everything else stays on `raw` and is not authenticated.
+- `eventTriggeredAt`, `timezone`, `authCode`, `refundAmount` and `refundCurrency` are delivered **outside both signatures**. Use them as information, not proof. For a refund, confirm the amount with `payments->checkStatus` if it matters.
+
 > PayLink webhook signatures carry no timestamp, so verification does not protect against replay. Pair it with your own idempotency keyed on `invoice_id`.
+
+## Return links
+
+After paying, the payer is sent back to your `redirectionUrl` (or, for a mobile app integration, to your app's return link) with the outcome on the address. `returnLinks->verify` checks it the same way, and takes the link itself (`https://...` or `myapp://...`), just its query string, or the query parameters as an array.
+
+The `redirectionUrl` you register for a payment must not contain a `#fragment`. The result parameters are added to it as a query string, and a fragment is never sent to your server. A fragment on a link you pass to `verify` is ignored.
+
+```php
+$link = $paylink->returnLinks->verify($request->fullUrl(), [
+    'context' => 'redirect', // 'app_return' for a mobile app's return link
+    'expectedState' => $session->get('returnState'), // the returnState you sent
+    // 'requireSignatureV2' => false, // only if your integration does not send signature_v2
+]);
+
+$link->success; // bool
+$link->invoiceId;
+$link->externalReference; // signed, when you sent one
+```
+
+`success`, `invoice_id`, `invoice_status`, `message` and `external_reference` are signed, and verified under `signature_v2`. Under version 1 only `success`, `invoiceId` and `invoiceStatus` are: `message` and `externalReference` are `null` and the text the link claims is on `unverifiedMessage`. `state` is returned unsigned for your own check, and `expectedState` makes that check for you. Other fields on the link are not verified. As with webhooks, a link that carries `signature_v2` must verify under it. Unlike `webhooks->verify`, a return link that carries none is refused by default, because version 2 is the stronger check; pass `'requireSignatureV2' => false` to accept a version 1 link.
+
+If you do not want the `state` check, leave `expectedState` out of the options. A key that is present with a `null` or empty value is refused, because it usually means the state you stored was lost and skipping the check would accept any `state`. An option the SDK does not know is refused for the same reason. A parameter the verifier reads must be a single string or number: when you pass the parameters as an array, a repeated or bracketed name that your framework parsed into a list is refused, and so is a name repeated in a link.
+
+A payer controls their own browser, so treat the webhook as the record of the payment and the return link as what to show them.
 
 ## Error handling
 
 Every failure extends `GetPayin\Paylink\Core\Exceptions\PaylinkException`:
 
-| Error                       | When                                                                                                                                                 |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `PaylinkConfigException`    | Invalid client configuration (missing tokens, non-positive timeout).                                                                                 |
-| `PaylinkApiException`       | The API returned an error. Carries `status`, `errors`, `raw`, `retryAfterMs`, and `isIdempotencyConflict()` (409), `isRateLimited()` (429), `isForbidden()` (403 — e.g. card tokenization or recurring payments not enabled). |
-| `PaylinkSignatureException` | A webhook signature did not verify.                                                                                                                  |
-| `PaylinkConnectionException`| Network failure or timeout (no HTTP response).                                                                                                       |
+| Error                                       | When                                                                                                                                                                                                                                                                                                                           |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PaylinkConfigException`                    | Invalid client configuration (missing tokens, non-positive timeout).                                                                                                                                                                                                                                                           |
+| `PaylinkApiException`                       | The API returned an error. Carries `status`, `errors`, `raw`, `retryAfterMs`, and `isNotFound()` (404), `isIdempotencyConflict()` (409), `isIdempotencyKeyRejected()` (422 under `idempotency_key`), `isRateLimited()` (429), `isForbidden()` (403, e.g. card saving or recurring payments not enabled). `getMessage()` is GetPayIn's own explanation. |
+| `PaylinkNotFoundException`                  | A `PaylinkApiException` for 404.                                                                                                                                                                                                                                                                                               |
+| `PaylinkConflictException`                  | A `PaylinkApiException` for 409: a refund or recurring request reused with different terms, or a delete of something still in use.                                                                                                                                                                                              |
+| `PaylinkIdempotencyKeyException`            | A `PaylinkApiException` for 422 under `idempotency_key`: the key was used for a different request. Send a new key.                                                                                                                                                                                                              |
+| `PaylinkChargeAlreadySubmittedException`    | A `PaylinkApiException` for the 422 "This charge was already submitted with the same idempotency key.": the first attempt was recorded and its outcome is unknown. Check your records or the webhook before charging again.                                                                                                     |
+| `PaylinkChargeUnconfirmedException`         | A `PaylinkApiException` for a `vcc->charge` 422 with `unconfirmed: true` (`charge_unconfirmed`): the bank did not answer, or an earlier attempt for the same card and amount is still unanswered, so the card may already be charged. It is not a decline. Check your records or the webhook before charging again. Never retried. |
+| `PaylinkValidationException`                | Thrown before sending when the parameters cannot make a valid call (a US or CA address without its state, an idempotency key over 64 characters or not printable ASCII, a missing payer field, bad `items`). Carries `field`.                                                                                                   |
+| `PaylinkSignatureException`                 | A webhook or return link signature did not verify.                                                                                                                                                                                                                                                                              |
+| `PaylinkConnectionException`                | Network failure or timeout (no HTTP response).                                                                                                                                                                                                                                                                                  |
 
 ```php
 use GetPayin\Paylink\Core\Exceptions\PaylinkApiException;
@@ -227,13 +502,18 @@ Every integration endpoint is rate limited server-side, so 429s are an expected 
 
 **A request is only ever replayed when replaying it cannot double-charge:**
 
-| Replayed                                   | Not replayed                                          |
-| ------------------------------------------ | ----------------------------------------------------- |
-| All `GET`s (`recurring->status`)           | `vcc->charge`, `cards->charge`, `cards->tokenize`      |
-| Any call you pass an `idempotencyKey` to   | `invoices->create`, `recurring->create` without a key |
-| `payments->checkStatus` (a pure read)      | `recurring->cancel` / `pause` / `resume`              |
+| Replayed                                                                                                           | Not replayed                                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| All `GET`s (`recurring->status`, every product and customer read)                                                  | `vcc->charge`, `cards->charge`, `invoices->create` without a key                                             |
+| `payments->checkStatus` (a pure read, no key needed)                                                               | `recurring->create`, `payments->refund` without a key                                                        |
+| `invoices->create`, `vcc->charge`, `cards->charge`, `payments->refund`, `recurring->create`, when you pass a key   | `payments->settle`, `payments->void`, `payments->reverseAuthorization`, with or without a key                |
+| `products->create`, `customers->create` (the SDK makes a key)                                                     | `cards->createTokenization`, `cards->setupAuthentication`, `cards->completeAuthentication`, `cards->revoke` |
+|                                                                                                                    | `recurring->cancel` / `pause` / `resume` / `payEarly`                                                        |
+|                                                                                                                    | `products` and `customers` `update` and `delete`                                                             |
 
-So to make a refund safely retryable, pass an idempotency key — otherwise a failed refund surfaces immediately and is yours to handle:
+A key makes a retry safe only where the API honors it: it then returns the first result for the same request. The API does not read a key on `settle`, `void` and `reverseAuthorization`, so those take none and are never retried. If the answer to a settle is lost, call `payments->checkStatus` before you capture again.
+
+So to make a refund safely retryable, pass an idempotency key, otherwise a failed refund surfaces immediately and is yours to handle:
 
 ```php
 $paylink->payments->refund(
@@ -367,7 +647,7 @@ $paylink = new PaylinkClient(
 ## Security
 
 - `hashToken` is a signing secret. Never ship it to a browser, a mobile app, or a client bundle. It is redacted from `var_dump()` and `json_encode()` on the client, but load it from an environment variable or secret manager and never log it.
-- `vcc->charge` and `cards->tokenize` accept raw PAN/CVV, which puts your server in PCI scope. Prefer the hosted checkout (`invoices->create`) or card tokens where possible.
+- `vcc->charge` accepts raw PAN/CVV, which puts your server in PCI scope. Prefer the hosted checkout (`invoices->create`), hosted tokenization (`cards->createTokenization`) or card tokens where possible.
 
 See [SECURITY.md](SECURITY.md) for the full security policy and how to report a vulnerability privately.
 
