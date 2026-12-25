@@ -5,9 +5,14 @@ declare(strict_types=1);
 namespace GetPayin\Paylink\Core\Resources;
 
 use GetPayin\Paylink\Core\Config;
+use GetPayin\Paylink\Core\Exceptions\PaylinkApiException;
+use GetPayin\Paylink\Core\Exceptions\PaylinkChargeAlreadySubmittedException;
+use GetPayin\Paylink\Core\Exceptions\PaylinkChargeUnconfirmedException;
+use GetPayin\Paylink\Core\Exceptions\PaylinkValidationException;
 use GetPayin\Paylink\Core\Http\RequestExecutor;
 use GetPayin\Paylink\Core\Http\RequestOptions;
 use GetPayin\Paylink\Core\Internal\FieldOrders;
+use GetPayin\Paylink\Core\Internal\ServerTrim;
 use GetPayin\Paylink\Core\Internal\SignRequest;
 use GetPayin\Paylink\Core\PaylinkClient;
 
@@ -26,11 +31,38 @@ final class Vcc
      * Server-to-server card charge with raw card data
      * (`POST /api/v2/integration/vcc/charge`). Requires PCI scope to send PAN/CVV.
      *
+     * A United States or Canadian billing address must carry its state and
+     * postal code; the SDK throws {@see PaylinkValidationException} rather than
+     * send a charge the issuer cannot verify.
+     *
+     * Pass `items` (1 to 50 saved products as `['productId' => ..., 'quantity' => ...]`)
+     * instead of `price` and `product`; the products' currency is used, so
+     * `currencyId` becomes optional (and a `currencyId` you send must be that
+     * currency's id). As for any `vcc->charge`, no customer fees are added.
+     *
+     * A declined card throws {@see PaylinkApiException} (status 422) carrying the
+     * gateway's reason. Treat a decline as an answer, not a failed attempt: many
+     * are final, such as a card the issuer does not allow for this kind of
+     * payment or one its own rules refuse. Retrying under a fresh
+     * `$idempotencyKey` simply asks the issuer the same question again and opens
+     * another invoice. Resend only what you genuinely believe could succeed, and
+     * re-use the same `$idempotencyKey` to replay an earlier outcome rather than
+     * charge twice.
+     *
+     * Not every 422 is a decline. When the bank never answered, or an earlier
+     * attempt for the same card and amount is still unanswered, the call throws
+     * {@see PaylinkChargeUnconfirmedException}: the card may already be charged,
+     * so check your records or wait for the webhook before you charge again. A
+     * repeated charge can also throw {@see PaylinkChargeAlreadySubmittedException}.
+     * Neither is ever retried.
+     *
      * @param  array<string, mixed>  $params
      * @return array{invoiceId: int, invoiceNumber: string, amount: int, currency: string, paidStatus: string}
      */
     public function charge(array $params, ?string $idempotencyKey = null): array
     {
+        $this->assertParams($params);
+
         $spec = FieldOrders::vccCharge();
         $body = SignRequest::build($spec, $params, $this->config->publicToken, $this->config->hashToken());
 
@@ -48,5 +80,39 @@ final class Vcc
             'currency' => (string) $data['currency'],
             'paidStatus' => (string) $data['paid_status'],
         ];
+    }
+
+    /** A value GetPayIn reads as not sent: nothing, or text that is empty once trimmed. */
+    private function isBlank(mixed $value): bool
+    {
+        return $value === null || (is_string($value) && ServerTrim::trim($value) === '');
+    }
+
+    /**
+     * Refuse a charge GetPayIn would answer with a 422, naming the SDK field
+     * that is wrong: `price` and `product` are refused next to `items`, and
+     * `currencyId`, `price` and `product` are required without it.
+     *
+     * @param  array<string, mixed>  $params
+     *
+     * @throws PaylinkValidationException
+     */
+    private function assertParams(array $params): void
+    {
+        if (($params['items'] ?? null) !== null) {
+            foreach (['price', 'product'] as $field) {
+                if (($params[$field] ?? null) !== null) {
+                    throw new PaylinkValidationException("Do not send `{$field}` together with `items`.", $field);
+                }
+            }
+
+            return;
+        }
+
+        foreach (['currencyId', 'price', 'product'] as $field) {
+            if ($this->isBlank($params[$field] ?? null)) {
+                throw new PaylinkValidationException("`{$field}` is required unless you pass `items`.", $field);
+            }
+        }
     }
 }

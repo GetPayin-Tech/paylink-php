@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GetPayin\Paylink\Core\Resources;
 
 use GetPayin\Paylink\Core\Config;
+use GetPayin\Paylink\Core\Exceptions\PaylinkValidationException;
 use GetPayin\Paylink\Core\Http\RequestExecutor;
 use GetPayin\Paylink\Core\Http\RequestOptions;
 use GetPayin\Paylink\Core\Internal\FieldOrders;
@@ -15,7 +16,7 @@ use GetPayin\Paylink\Core\SignatureContext;
 
 /**
  * The `recurring` resource: create a mandate and manage its lifecycle — read
- * status, cancel, pause, and resume. Reached via
+ * status, early payment, cancel, pause, and resume. Reached via
  * {@see PaylinkClient::$recurring}.
  */
 final class Recurring
@@ -73,6 +74,46 @@ final class Recurring
             'completedCycles' => (int) $data['completed_cycles'],
             'totalCycles' => isset($data['total_cycles']) ? (int) $data['total_cycles'] : null,
             'nextChargeAt' => isset($data['next_charge_at']) ? (string) $data['next_charge_at'] : null,
+        ];
+    }
+
+    /**
+     * Open a checkout for an installment plan's early payment
+     * (`POST /api/v2/integration/recurring/{mandate}/pay-early`): `next` pays the
+     * next installment now, `remaining` pays everything still due. Send the payer
+     * to `checkoutUrl` before `expiresAt`. `amount` is the sum due now in minor
+     * units of `currency`; `cycle` is the first cycle it pays.
+     *
+     * Only the mandate id is signed; `$intent` travels beside the signature. The
+     * call carries no idempotency key, so the SDK does not retry it. Refused with
+     * 403 when installments are not enabled for the account, and with 422 when the
+     * mandate is not an installment plan or the payment is not available now.
+     *
+     * @return array{checkoutUrl: string, mandateId: string, invoiceId: int, intent: string, amount: int, currency: string, cycle: int, expiresAt: string}
+     *
+     * @throws PaylinkValidationException When `$intent` is not `next` or `remaining`.
+     */
+    public function payEarly(string $mandateId, string $intent): array
+    {
+        if ($intent !== 'next' && $intent !== 'remaining') {
+            throw new PaylinkValidationException("`intent` must be 'next' or 'remaining'.", 'intent');
+        }
+
+        $data = $this->http->object(new RequestOptions(
+            method: 'POST',
+            path: $this->mandatePath($mandateId) . '/pay-early',
+            body: ['token' => $this->config->publicToken, 'intent' => $intent, ...$this->signMandate($mandateId, 'pay-early')],
+        ));
+
+        return [
+            'checkoutUrl' => (string) $data['checkout_url'],
+            'mandateId' => (string) $data['mandate_id'],
+            'invoiceId' => (int) $data['invoice_id'],
+            'intent' => (string) $data['intent'],
+            'amount' => (int) $data['amount'],
+            'currency' => (string) $data['currency'],
+            'cycle' => (int) $data['cycle'],
+            'expiresAt' => (string) $data['expires_at'],
         ];
     }
 

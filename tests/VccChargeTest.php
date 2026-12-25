@@ -1,0 +1,162 @@
+<?php
+
+declare(strict_types=1);
+
+use GetPayin\Paylink\Core\Exceptions\PaylinkApiException;
+use GetPayin\Paylink\Core\Exceptions\PaylinkChargeAlreadySubmittedException;
+use GetPayin\Paylink\Core\Exceptions\PaylinkChargeUnconfirmedException;
+use GetPayin\Paylink\Core\Exceptions\PaylinkIdempotencyKeyException;
+use GetPayin\Paylink\Core\Exceptions\PaylinkValidationException;
+use GetPayin\Paylink\Core\Http\Response;
+use GetPayin\Paylink\Core\PaylinkClient;
+use GetPayin\Paylink\Core\Signature;
+use GetPayin\Paylink\Tests\Support\FakeTransport;
+
+const VCC_CHARGED = ['success' => true, 'data' => ['invoice_id' => 5, 'invoice_number' => 'INV-5', 'amount' => 246, 'currency' => 'USD', 'paid_status' => 'PAID']];
+
+const VCC_CARD = [
+    'firstName' => 'Sam', 'lastName' => 'Smith', 'cardNumber' => '4111111111111111', 'cardExpiryMonth' => '12',
+    'cardExpiryYear' => '2030', 'country' => 'EG', 'address' => '5 Nile St', 'city' => 'Cairo',
+];
+
+/**
+ * @return array{0: PaylinkClient, 1: FakeTransport}
+ */
+function vccClient(Response ...$responses): array
+{
+    $transport = new FakeTransport(...$responses);
+
+    return [makeClient($transport, goldenV2()['hashToken']), $transport];
+}
+
+describe('vcc->charge', function (): void {
+    it('without items sends the body and signatures it always sent', function (): void {
+        [$client, $transport] = vccClient(recordsAnswer(VCC_CHARGED, 201));
+
+        $result = $client->vcc->charge([...VCC_CARD, 'currencyId' => 1, 'price' => '100.00', 'product' => 'Widget']);
+        $body = $transport->lastBody();
+
+        expect(array_keys($body))->toEqualCanonicalizing(['first_name', 'last_name', 'currency_id', 'price', 'product', 'card_number', 'card_expiry_month', 'card_expiry_year', 'country', 'address', 'city', 'token', 'signature', 'signature_v2'])
+            ->and($body['signature'])->toBe(Signature::build(['Sam', 'Smith', '1', '100.00', 'Widget', '4111111111111111', '12', '2030', 'EG', '5 Nile St', 'Cairo'], goldenV2()['hashToken']))
+            ->and($result)->toBe(['invoiceId' => 5, 'invoiceNumber' => 'INV-5', 'amount' => 246, 'currency' => 'USD', 'paidStatus' => 'PAID']);
+    });
+
+    it('with items sends the list and needs no price, product or currencyId', function (): void {
+        [$client, $transport] = vccClient(recordsAnswer(VCC_CHARGED, 201));
+
+        $client->vcc->charge([...VCC_CARD, 'items' => [['productId' => 'p1', 'quantity' => 2]]]);
+        $body = $transport->lastBody();
+
+        expect($body['items'])->toBe([['product_id' => 'p1', 'quantity' => 2]])
+            ->and($body)->not->toHaveKeys(['price', 'product', 'currency_id']);
+    });
+
+    it('with items still accepts a currencyId', function (): void {
+        [$client, $transport] = vccClient(recordsAnswer(VCC_CHARGED, 201));
+
+        $client->vcc->charge([...VCC_CARD, 'currencyId' => 1, 'items' => [['productId' => 'p1', 'quantity' => 1]]]);
+
+        expect($transport->lastBody()['currency_id'])->toBe('1');
+    });
+
+    it('signs the items after the United States state block', function (): void {
+        [$client, $transport] = vccClient(recordsAnswer(VCC_CHARGED, 201));
+
+        $client->vcc->charge([...VCC_CARD, 'country' => 'US', 'usState' => 'NY', 'postalCode' => '10001', 'items' => [['productId' => 'p1', 'quantity' => 2]]]);
+
+        expect($transport->lastBody()['signature'])->toBe(Signature::build(
+            ['Sam', 'Smith', '4111111111111111', '12', '2030', 'US', '5 Nile St', 'Cairo', 'NY', '10001', 'p1', '2'],
+            goldenV2()['hashToken'],
+        ));
+    });
+
+    it('refuses price and product next to items', function (string $field): void {
+        [$client, $transport] = vccClient(recordsAnswer([]));
+
+        try {
+            $client->vcc->charge([...VCC_CARD, 'items' => [['productId' => 'p1', 'quantity' => 1]], $field => 'x']);
+            $this->fail('A PaylinkValidationException was expected.');
+        } catch (PaylinkValidationException $error) {
+            expect($error->field)->toBe($field)
+                ->and($transport->requests)->toBeEmpty();
+        }
+    })->with(['price', 'product']);
+
+    it('requires currencyId, price and product without items', function (string $missing): void {
+        [$client] = vccClient(recordsAnswer([]));
+        $params = [...VCC_CARD, 'currencyId' => 1, 'price' => '5', 'product' => 'P'];
+        unset($params[$missing]);
+
+        try {
+            $client->vcc->charge($params);
+            $this->fail('A PaylinkValidationException was expected.');
+        } catch (PaylinkValidationException $error) {
+            expect($error->field)->toBe($missing);
+        }
+    })->with(['currencyId', 'price', 'product']);
+
+    it('retries with the caller key and refuses a reused key with a different request', function (): void {
+        [$client, $transport] = vccClient(
+            recordsAnswer(['success' => false], 503),
+            recordsAnswer(VCC_CHARGED, 201),
+            recordsAnswer(['success' => false, 'errors' => ['idempotency_key' => ['This Idempotency-Key was already used for a different request.']]], 422),
+        );
+        $items = [['productId' => 'p1', 'quantity' => 1]];
+
+        $client->vcc->charge([...VCC_CARD, 'items' => $items], 'v-1');
+
+        expect(array_column(array_column($transport->requests, 'headers'), 'Idempotency-Key'))->toBe(['v-1', 'v-1'])
+            ->and(fn () => $client->vcc->charge([...VCC_CARD, 'items' => [['productId' => 'p2', 'quantity' => 1]]], 'v-1'))->toThrow(PaylinkIdempotencyKeyException::class);
+    });
+
+    it('does not retry a charge with no key', function (): void {
+        [$client, $transport] = vccClient(recordsAnswer(['success' => false], 503), recordsAnswer(VCC_CHARGED, 201));
+
+        expect(fn () => $client->vcc->charge([...VCC_CARD, 'items' => [['productId' => 'p1', 'quantity' => 1]]]))->toThrow(PaylinkApiException::class)
+            ->and($transport->requests)->toHaveCount(1);
+    });
+
+    it('maps the already-submitted answer, with GetPayIn\'s fields list, and never retries it', function (): void {
+        $message = 'This charge was already submitted with the same idempotency key.';
+        [$client, $transport] = vccClient(recordsAnswer(['success' => false, 'message' => $message, 'fields' => []], 422), recordsAnswer(VCC_CHARGED, 201));
+
+        try {
+            $client->vcc->charge([...VCC_CARD, 'items' => [['productId' => 'p1', 'quantity' => 1]]], 'v-2');
+            $this->fail('A PaylinkChargeAlreadySubmittedException was expected.');
+        } catch (PaylinkChargeAlreadySubmittedException $error) {
+            expect($error->status)->toBe(422)
+                ->and($error->getMessage())->toBe($message)
+                ->and($transport->requests)->toHaveCount(1);
+        }
+    });
+
+    it('maps charge_unconfirmed to its own exception and never retries it, with or without a key', function (?string $key): void {
+        $message = 'The bank did not answer, so the card may have been charged.';
+        [$client, $transport] = vccClient(
+            recordsAnswer(['success' => false, 'message' => $message, 'fields' => [], 'unconfirmed' => true, 'code' => 'charge_unconfirmed'], 422),
+            recordsAnswer(VCC_CHARGED, 201),
+        );
+
+        try {
+            $client->vcc->charge([...VCC_CARD, 'items' => [['productId' => 'p1', 'quantity' => 1]]], $key);
+            $this->fail('A PaylinkChargeUnconfirmedException was expected.');
+        } catch (PaylinkChargeUnconfirmedException $error) {
+            expect($error)->toBeInstanceOf(PaylinkApiException::class)
+                ->and($error)->not->toBeInstanceOf(PaylinkChargeAlreadySubmittedException::class)
+                ->and($error->status)->toBe(422)
+                ->and($error->getMessage())->toBe($message)
+                ->and($transport->requests)->toHaveCount(1);
+        }
+    })->with([null, 'v-3']);
+
+    it('keeps a plain decline a PaylinkApiException', function (): void {
+        [$client] = vccClient(recordsAnswer(['success' => false, 'message' => 'Card declined.', 'fields' => []], 422));
+
+        try {
+            $client->vcc->charge([...VCC_CARD, 'items' => [['productId' => 'p1', 'quantity' => 1]]]);
+            $this->fail('A PaylinkApiException was expected.');
+        } catch (PaylinkApiException $error) {
+            expect($error::class)->toBe(PaylinkApiException::class);
+        }
+    });
+});

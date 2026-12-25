@@ -81,6 +81,10 @@ function supportedGoldenRequests(): array
     return $cases;
 }
 
+it('covers every golden request GetPayIn produced', function (): void {
+    expect(array_keys(supportedGoldenRequests()))->toEqualCanonicalizing(array_column(goldenV2()['requests'], 'name'));
+});
+
 it('signs a golden request as GetPayIn does', function (array $case): void {
     $spec = goldenSpec($case['spec']);
     $body = SignRequest::build($spec, $case['sdkInput'], 'pub_token', goldenV2()['hashToken']);
