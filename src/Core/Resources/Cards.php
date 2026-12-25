@@ -190,7 +190,7 @@ final class Cards
      * `cardToken`, `invoiceId` and `authenticationTransactionId` from the
      * authentication answer of {@see charge()} once the payer is back. A failed
      * authentication throws {@see PaylinkApiException} with status 422. A 2xx
-     * answer whose body is not a JSON object throws
+     * answer whose body is not a JSON object holding a `data` object throws
      * {@see PaylinkChargeUnconfirmedException} with the real status: the outcome
      * is unknown and the card may have been charged. The call carries no
      * idempotency key and the SDK does not retry it.

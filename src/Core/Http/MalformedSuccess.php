@@ -14,8 +14,9 @@ namespace GetPayin\Paylink\Core\Http;
  *   reverse and refund.
  * - `ChargeUnconfirmed` is a `PaylinkChargeUnconfirmedException`, for a charge.
  * - `Lenient` accepts a body without `data` (the whole body is the answer) and
- *   refuses only an answer that is not an object at all, as a plain
- *   `PaylinkApiException`.
+ *   refuses an answer that is not an array at all (a scalar, an empty body
+ *   or text) as a plain `PaylinkApiException`. It accepts any decoded array, so a
+ *   JSON list and a list in `data` pass.
  */
 enum MalformedSuccess
 {

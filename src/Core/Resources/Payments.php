@@ -17,7 +17,7 @@ use GetPayin\Paylink\Core\Internal\SignRequest;
 use GetPayin\Paylink\Core\PaylinkClient;
 
 /**
- * The `payments` resource: operations on an existing invoice — void, refund,
+ * The `payments` resource: operations on an existing invoice: void, refund,
  * settle, reverse authorization, and check status. Reached via
  * {@see PaylinkClient::$payments}.
  */
