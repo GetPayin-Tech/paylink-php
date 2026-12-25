@@ -286,10 +286,10 @@ describe('names PHP registers as a signed field', function (): void {
             ->and(returnLinks()->isValid($paid . '&' . $extra, ['context' => 'redirect']))->toBeFalse()
             ->and(fn () => returnLinks()->verify($paid . '&' . $extra, ['context' => 'redirect']))->toThrow(PaylinkSignatureException::class);
     })->with([
-        'dot in invoice_status' => 'invoice.status=PAID',
+        'dot in invoice_status' => 'invoice.status=FAILED',
         'dot in external_reference' => 'external.reference=order-expensive',
         'dot in invoice_id' => 'invoice.id=999',
-        'plus in invoice_status' => 'invoice+status=PAID',
+        'plus in invoice_status' => 'invoice+status=FAILED',
         'encoded space in invoice_id' => 'invoice%20id=999',
         'unmatched bracket in invoice_id' => 'invoice[id=999',
         'leading space in invoice_id' => '%20invoice_id=999',
@@ -312,7 +312,7 @@ describe('names PHP registers as a signed field', function (): void {
         $paid = goldenLink('redirect, paid, with an external_reference')['url'];
         $query = (string) parse_url($paid, PHP_URL_QUERY);
 
-        expect(returnLinks()->isValid($query . '&invoice.status=PAID', ['context' => 'redirect']))->toBeFalse();
+        expect(returnLinks()->isValid($query . '&invoice.status=FAILED', ['context' => 'redirect']))->toBeFalse();
     });
 });
 
@@ -320,17 +320,27 @@ describe('names PHP registers as a signed field', function (): void {
  * PHP drops a query name nested deeper than `max_input_nesting_level` and, with
  * it, deletes any value already registered under the part before its first `[`.
  * A framework's error handler turns the warning PHP emits for that into an
- * exception, so the check must never trigger it.
+ * exception, unless `error_reporting()` excludes it, as it does under `@`. The
+ * handler below ignores what `error_reporting()` excludes, the way Laravel's
+ * does, and `display_errors` is off so that a warning that slips through is
+ * not printed instead of raised.
  */
 describe('names nested deeper than PHP allows', function (): void {
     beforeEach(function (): void {
-        set_error_handler(static function (int $level, string $message): never {
+        $this->displayErrors = ini_get('display_errors');
+        ini_set('display_errors', '0');
+        set_error_handler(static function (int $level, string $message): bool {
+            if (! (error_reporting() & $level)) {
+                return false;
+            }
+
             throw new ErrorException($message, 0, $level);
         });
     });
 
     afterEach(function (): void {
         restore_error_handler();
+        ini_set('display_errors', $this->displayErrors);
     });
 
     it('refuses a too-deep name whose base is a signed or read parameter, without a warning', function (string $base): void {
@@ -346,6 +356,18 @@ describe('names nested deeper than PHP allows', function (): void {
 
         expect(returnLinks()->isValid($paid . '&invoice_id' . str_repeat('[a]', 64) . '=x', ['context' => 'redirect']))->toBeFalse();
     });
+
+    it('refuses a NUL placed between the first bracket and many more', function (string $name, string $value): void {
+        $paid = goldenLink('redirect, paid, with an external_reference')['url'];
+        $link = $paid . '&' . $name . "\0" . str_repeat('[', 64) . '=' . $value;
+
+        expect(returnLinks()->isValid(str_replace("\0", '%00', $link), ['context' => 'redirect']))->toBeFalse()
+            ->and(fn () => returnLinks()->verify(str_replace("\0", '%00', $link), ['context' => 'redirect']))->toThrow(PaylinkSignatureException::class);
+    })->with([
+        'invoice_status' => ['invoice%5Bstatus', 'FAILED'],
+        'invoice_id' => ['invoice%5Bid', '999'],
+        'external_reference' => ['external%5Breference', 'other'],
+    ]);
 
     it('keeps accepting a too-deep name under an unrelated base', function (): void {
         $paid = goldenLink('redirect, paid, with an external_reference')['url'];
@@ -367,10 +389,11 @@ describe('names nested deeper than PHP allows', function (): void {
  * subprocess started with it.
  */
 describe('query strings split on every configured separator', function (): void {
-    function validInSubprocess(string $link, string $separators): string
+    function validInSubprocess(string $link, string $separators, string $maxInputVars = '1000'): string
     {
         $command = escapeshellarg(PHP_BINARY)
             . ' -d ' . escapeshellarg('arg_separator.input=' . $separators)
+            . ' -d ' . escapeshellarg('max_input_vars=' . $maxInputVars)
             . ' ' . escapeshellarg(__DIR__ . '/Support/return-link-valid.php')
             . ' ' . escapeshellarg($link);
 
@@ -385,5 +408,22 @@ describe('query strings split on every configured separator', function (): void 
             ->and(validInSubprocess($paid . '&a=1;external_reference=X', '&'))->toBe('1')
             ->and(validInSubprocess($paid . '&a=1;external_reference=X', '&;'))->toBe('0')
             ->and(validInSubprocess($paid . ';external_reference=X', '&;'))->toBe('0');
+    });
+});
+
+/**
+ * PHP stops registering parameters after `max_input_vars`, so a signed or read
+ * parameter that comes after that many others never reaches the application,
+ * while the link still carries it. The setting cannot change at runtime, so the
+ * check runs in a subprocess started with it.
+ */
+describe('queries longer than max_input_vars', function (): void {
+    it('refuses a link whose read parameters PHP dropped', function (): void {
+        $paid = (string) parse_url(goldenLink('redirect, paid, with an external_reference')['url'], PHP_URL_QUERY);
+        $padding = implode('&', array_map(static fn (int $i): string => "p{$i}=1", range(1, 10)));
+
+        expect(validInSubprocess($padding . '&' . $paid, '&', '1000'))->toBe('1')
+            ->and(validInSubprocess($padding . '&' . $paid, '&', '5'))->toBe('0')
+            ->and(validInSubprocess($paid . '&' . $padding, '&', '100'))->toBe('1');
     });
 });

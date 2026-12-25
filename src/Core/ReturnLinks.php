@@ -300,8 +300,9 @@ final class ReturnLinks
 
     /**
      * The link's query parameters as one value each. A parameter the signatures
-     * or the `state` depend on that appears twice is refused: a link that repeats
-     * one could verify against one value and be acted on with another.
+     * or the `state` depend on that appears twice is refused. For a
+     * string link, PHP's own reading of the query must agree on every parameter the
+     * verifier reads, see {@see assertPhpReadsTheSame()}.
      *
      * @param  array<string, mixed>|string  $link
      * @return array<string, string>
@@ -316,6 +317,10 @@ final class ReturnLinks
             }
 
             $params[$name] = $value;
+        }
+
+        if (is_string($link)) {
+            $this->assertPhpReadsTheSame($this->queryOf($link), $params);
         }
 
         return $params;
@@ -363,93 +368,74 @@ final class ReturnLinks
     }
 
     /**
-     * Read a string link: drop a `#fragment`, take what follows the first `?` (or
-     * the whole string when it has none) and decode the `name=value` pairs the way
-     * a browser reads a query string. The values are not read with `parse_str`:
-     * it rewrites dots and brackets in names, and could turn a repeated name into
-     * an array.
-     *
-     * PHP does that to every query string it receives, so `invoice.status`,
-     * `invoice+status` and `invoice[id` reach `$_GET` and a framework's
-     * `query()` as `invoice_status` and `invoice_id`, while this method reads
-     * the name as sent. A link is refused when a name PHP registers as a
-     * parameter the verifier reads differs from the name as sent: what the
-     * signature verified and what the application reads would be two different
-     * values. Two different names that register to one parameter are refused
-     * for the same reason.
+     * Read a string link: decode the `name=value` pairs of its query the way a
+     * browser reads a query string, splitting on every `arg_separator.input`
+     * character. The values are not read with `parse_str`: it rewrites dots and
+     * brackets in names, and could turn a repeated name into an array. What PHP
+     * makes of the same query is checked separately, see
+     * {@see assertPhpReadsTheSame()}.
      *
      * @return array<int, array{0: string, 1: string}>
-     *
-     * @throws PaylinkSignatureException
      */
     private function pairsFromString(string $link): array
     {
-        $withoutFragment = explode('#', $link, 2)[0];
-        $query = str_contains($withoutFragment, '?')
-            ? substr($withoutFragment, (int) strpos($withoutFragment, '?') + 1)
-            : $withoutFragment;
-
         $pairs = [];
 
-        foreach (preg_split('/[' . preg_quote($this->argSeparators(), '/') . ']/', $query) ?: [] as $segment) {
+        foreach (preg_split('/[' . preg_quote($this->argSeparators(), '/') . ']/', $this->queryOf($link)) ?: [] as $segment) {
             if ($segment === '') {
                 continue;
             }
 
             [$name, $value] = array_pad(explode('=', $segment, 2), 2, '');
-            $name = urldecode($name);
-            $registered = $this->registeredName($name) ?? $this->nameBeforeBracket($name);
-
-            if ($registered !== $name && in_array($registered, self::SINGLE_VALUE_PARAMETERS, true)) {
-                $this->refuse("Return link has a name PHP reads as the \"{$registered}\" parameter.");
-            }
-
-            $pairs[] = [$name, urldecode($value)];
+            $pairs[] = [urldecode($name), urldecode($value)];
         }
 
         return $pairs;
     }
 
     /**
-     * The top-level name PHP registers for a query name: the one a framework's
-     * `query()` and `$_GET` hold it under. PHP's own parser answers, so the rules
-     * (dots, spaces and an unmatched `[` become `_`, leading spaces go, a NUL cuts
-     * the name, and brackets, nested or not, make it an array under the part before
-     * the first `[`) are never a copy that can drift. Null when PHP drops the name:
-     * one with more `[` than `max_input_nesting_level` allows is dropped, and the
-     * drop also deletes any `$_GET` entry already registered under the part before
-     * its first `[`. The `[` are counted first, so the parser is never called on a
-     * name that would make it emit a warning.
+     * The query string of a link: drop a `#fragment`, then take what follows the
+     * first `?` (or the whole string when it has none).
      */
-    private function registeredName(string $name): ?string
+    private function queryOf(string $link): string
     {
-        if (substr_count($name, '[') > (int) ini_get('max_input_nesting_level')) {
-            return null;
-        }
+        $withoutFragment = explode('#', $link, 2)[0];
 
-        parse_str(urlencode($name) . '=', $registered);
-        $key = array_key_first($registered);
-
-        return $key === null ? null : (string) $key;
+        return str_contains($withoutFragment, '?')
+            ? substr($withoutFragment, (int) strpos($withoutFragment, '?') + 1)
+            : $withoutFragment;
     }
 
     /**
-     * The name PHP registers for the part of a name before its first `[`: the
-     * `$_GET` entry that PHP deletes when it drops the whole name. That part holds
-     * no bracket, so it cannot nest and the parser cannot warn on it.
+     * Refuse a link whose query PHP reads differently from this class. PHP
+     * rewrites names (dots, spaces, an unmatched `[`, a NUL), nests bracketed
+     * ones, deletes what a too-deep name overwrites and stops at
+     * `max_input_vars`, and a framework hands the application that result, not
+     * the query as sent. So PHP's own parser, `parse_str`, reads the whole query
+     * once, with the same `arg_separator.input` and limits as for `$_GET`, and
+     * every parameter the verifier reads or signs must come out the same: the
+     * same string when this class has a value, and no entry at all when it has
+     * none. Any difference means what was verified is not what the application
+     * would read. The parser's warnings are silenced with `@`, so a handler that
+     * honors `error_reporting()` never turns them into an exception.
+     *
+     * @param  array<string, string>  $params
+     *
+     * @throws PaylinkSignatureException
      */
-    private function nameBeforeBracket(string $name): ?string
+    private function assertPhpReadsTheSame(string $query, array $params): void
     {
-        $position = strpos($name, '[');
+        @parse_str($query, $registered);
 
-        if ($position === false) {
-            return null;
+        foreach (self::SINGLE_VALUE_PARAMETERS as $name) {
+            $same = array_key_exists($name, $params)
+                ? ($registered[$name] ?? null) === $params[$name]
+                : ! array_key_exists($name, $registered);
+
+            if (! $same) {
+                $this->refuse("Return link is read differently by PHP for the \"{$name}\" parameter.");
+            }
         }
-
-        parse_str(urlencode(substr($name, 0, $position)) . '=', $registered);
-        $key = array_key_first($registered);
-
-        return $key === null ? null : (string) $key;
     }
 
     /**
