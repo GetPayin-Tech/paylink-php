@@ -18,6 +18,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `payments->settle`, `payments->void`, `payments->reverseAuthorization`, `payments->checkStatus` and `cards->revoke` no longer take an `$idempotencyKey`: the API ignores it on those calls. A call that names the argument must drop it.
 - `invoices->create`, `cards->charge` and `vcc->charge` now throw `PaylinkValidationException` before sending when a field GetPayIn requires is missing (the payer fields without `customerId`, the order or price fields without `items`) or one it refuses is present with `items`. They used to send the call and fail with a 422.
 - A United States or Canadian billing address missing its state or postal code now throws `PaylinkValidationException` naming the field, instead of being sent without it.
+- `payments->refund` returns `refundAmount` as a string in major units, exactly as GetPayIn sends it (`"10.5"`), or `null`. It used to be an integer cast, which cut `10.50` to `10`. Code that did arithmetic on it must convert the string.
 
 ### Fixed
 

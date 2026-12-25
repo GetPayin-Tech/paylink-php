@@ -41,8 +41,12 @@ final class Payments
      * Pass `$idempotencyKey` to make retries safe: the API honors it here, and
      * the same key with different terms is refused with 409.
      *
+     * `refundAmount` is the amount GetPayIn reports, in major units (`"10.5"`
+     * is ten and a half), as text like the webhook's `refundAmount`. It is not
+     * minor units, and it is not rounded.
+     *
      * @param  array<string, mixed>  $params
-     * @return array{invoiceId: int, paidStatus: string, authCode: string|null, refundAmount: int|null}
+     * @return array{invoiceId: int, paidStatus: string, authCode: string|null, refundAmount: string|null}
      */
     public function refund(array $params, ?string $idempotencyKey = null): array
     {
@@ -50,7 +54,7 @@ final class Payments
 
         return [
             ...$this->mapPayment($data),
-            'refundAmount' => isset($data['refund_amount']) ? (int) $data['refund_amount'] : null,
+            'refundAmount' => is_scalar($data['refund_amount'] ?? null) ? (string) $data['refund_amount'] : null,
         ];
     }
 

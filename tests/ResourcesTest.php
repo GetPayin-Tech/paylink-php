@@ -90,15 +90,32 @@ it('reads the current gateway status', function (): void {
 
 it('maps a partial refund and forwards the idempotency key', function (): void {
     [$client, $transport] = clientReturning([
-        'invoice_id' => 12345, 'paid_status' => 'REFUNDED', 'auth_code' => null, 'refund_amount' => 1050,
+        'invoice_id' => 12345, 'paid_status' => 'REFUNDED', 'auth_code' => null, 'refund_amount' => 10.5,
     ]);
 
     $result = $client->payments->refund(['invoiceId' => 12345, 'amount' => '10.50'], 'refund-key-1');
 
     expect($result)->toBe([
-        'invoiceId' => 12345, 'paidStatus' => 'REFUNDED', 'authCode' => null, 'refundAmount' => 1050,
+        'invoiceId' => 12345, 'paidStatus' => 'REFUNDED', 'authCode' => null, 'refundAmount' => '10.5',
     ])->and($transport->lastRequest()['headers']['Idempotency-Key'] ?? null)->toBe('refund-key-1');
 });
+
+/**
+ * GetPayIn sends `refund_amount` in major units (10.5 is ten and a half), as a
+ * JSON number, so it must reach the caller whole, never cut to an integer.
+ */
+it('returns the refund amount in major units as GetPayIn sent it', function (mixed $sent, ?string $expected): void {
+    [$client] = clientReturning([
+        'invoice_id' => 12345, 'paid_status' => 'PARTIALLY_REFUNDED', 'auth_code' => null, 'refund_amount' => $sent,
+    ]);
+
+    expect($client->payments->refund(['invoiceId' => 12345, 'amount' => '10.50'])['refundAmount'])->toBe($expected);
+})->with([
+    'ten and a half' => [10.5, '10.5'],
+    'ten and a quarter' => [10.25, '10.25'],
+    'a whole amount' => [10, '10'],
+    'no amount' => [null, null],
+]);
 
 it('opens a hosted tokenization on tokens/init with both signatures and maps the result', function (): void {
     [$client, $transport] = clientReturning([
