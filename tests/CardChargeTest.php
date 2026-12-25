@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use GetPayin\Paylink\Core\Exceptions\PaylinkApiException;
 use GetPayin\Paylink\Core\Exceptions\PaylinkChargeAlreadySubmittedException;
+use GetPayin\Paylink\Core\Exceptions\PaylinkChargeUnconfirmedException;
 use GetPayin\Paylink\Core\Exceptions\PaylinkIdempotencyKeyException;
 use GetPayin\Paylink\Core\Exceptions\PaylinkValidationException;
 use GetPayin\Paylink\Core\Http\Response;
@@ -295,3 +296,44 @@ it('sends no key and makes one request after a 502 on the card calls that honor 
     'revoke' => ['revoke', fn (PaylinkClient $c) => $c->cards->revoke(['cardToken' => 't'])],
     'createTokenization' => ['createTokenization', fn (PaylinkClient $c) => $c->cards->createTokenization(['firstName' => 'A', 'lastName' => 'B'])],
 ]);
+
+/**
+ * A 2xx answer to a charge whose body is not a JSON object leaves the outcome
+ * unknown: the charge may have gone through. It is raised as an unconfirmed
+ * charge with the real status and never retried.
+ */
+describe('a 2xx answer that is not a JSON object', function (): void {
+    $bodies = [
+        'html' => ['<html>ok</html>', 200],
+        'empty' => ['', 201],
+        'a list' => ['[1,2]', 200],
+        'a string' => ['"done"', 200],
+        'an envelope without data' => ['{"success":true}', 200],
+        'an accepted 202 with no JSON' => ['<html>ok</html>', 202],
+    ];
+
+    it('throws PaylinkChargeUnconfirmedException from cards->charge with the real status and never retries it', function (string $body, int $status): void {
+        [$client, $transport] = chargeClient(new Response($status, $body), recordsAnswer(CHARGE_PAID, 201));
+
+        try {
+            $client->cards->charge(CHARGE_BASE, 'key-1');
+            $this->fail('A PaylinkChargeUnconfirmedException was expected.');
+        } catch (PaylinkChargeUnconfirmedException $error) {
+            expect($error->status)->toBe($status)
+                ->and($error->getMessage())->toContain('outcome')->toContain('may have gone through')
+                ->and($transport->requests)->toHaveCount(1);
+        }
+    })->with($bodies);
+
+    it('throws PaylinkChargeUnconfirmedException from completeAuthentication with the real status', function (string $body, int $status): void {
+        [$client, $transport] = chargeClient(new Response($status, $body), recordsAnswer(CHARGE_PAID, 201));
+
+        try {
+            $client->cards->completeAuthentication(['cardToken' => 'tok_1', 'invoiceId' => 12, 'authenticationTransactionId' => 'txn_8841']);
+            $this->fail('A PaylinkChargeUnconfirmedException was expected.');
+        } catch (PaylinkChargeUnconfirmedException $error) {
+            expect($error->status)->toBe($status)
+                ->and($transport->requests)->toHaveCount(1);
+        }
+    })->with(array_slice($bodies, 0, 4));
+});

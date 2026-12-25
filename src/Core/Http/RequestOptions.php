@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace GetPayin\Paylink\Core\Http;
 
+use GetPayin\Paylink\Core\Exceptions\PaylinkChargeUnconfirmedException;
+
 /**
  * Options for a single API request.
  *
@@ -22,6 +24,11 @@ namespace GetPayin\Paylink\Core\Http;
  *   and not an error: it resolves with the whole body, unparsed into `data`. A
  *   charge that waits for the payer to authenticate answers 202 with
  *   `success: false`.
+ * - `unconfirmedOnMalformedSuccess` is for a call that may have moved money: a 2xx
+ *   answer whose body is not a JSON object (or, with `envelope`, has no `data`
+ *   object) is thrown as a {@see PaylinkChargeUnconfirmedException} with the
+ *   real status, since the outcome is unknown and the charge may have gone
+ *   through.
  */
 final class RequestOptions
 {
@@ -39,5 +46,6 @@ final class RequestOptions
         public readonly ?bool $replaySafe = null,
         public readonly bool $envelope = false,
         public readonly array $acceptStatuses = [],
+        public readonly bool $unconfirmedOnMalformedSuccess = false,
     ) {}
 }

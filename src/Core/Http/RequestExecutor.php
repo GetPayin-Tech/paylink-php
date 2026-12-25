@@ -269,6 +269,23 @@ final class RequestExecutor
             );
         }
 
+        $result = $this->successResult($options, $parsed);
+
+        if ($options->unconfirmedOnMalformedSuccess && ! $this->isObjectAnswer($options, $result)) {
+            throw new PaylinkChargeUnconfirmedException(
+                "The GetPayIn API answered {$response->status} with a body that is not a JSON object, so the outcome of the call is unknown and the charge may have gone through. Check your records or the webhook before you charge again.",
+                $response->status,
+                null,
+                $parsed ?? $response->body,
+            );
+        }
+
+        return $result;
+    }
+
+    /** What a successful answer resolves with: the whole envelope, its `data`, or the whole body. */
+    private function successResult(RequestOptions $options, mixed $parsed): mixed
+    {
         if ($options->envelope) {
             return $parsed;
         }
@@ -278,6 +295,19 @@ final class RequestExecutor
         }
 
         return $parsed;
+    }
+
+    /**
+     * Whether a successful answer is a JSON object, and, for an envelope answer,
+     * carries a `data` object too. A JSON list (an empty one included, which is what `{}` decodes to) or a scalar is not an object.
+     */
+    private function isObjectAnswer(RequestOptions $options, mixed $result): bool
+    {
+        if (! is_array($result) || array_is_list($result)) {
+            return false;
+        }
+
+        return ! $options->envelope || (is_array($result['data'] ?? null) && ! array_is_list($result['data']));
     }
 
     /**

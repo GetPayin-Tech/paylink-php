@@ -7,6 +7,7 @@ namespace GetPayin\Paylink\Core\Resources;
 use GetPayin\Paylink\Core\Config;
 use GetPayin\Paylink\Core\Exceptions\PaylinkApiException;
 use GetPayin\Paylink\Core\Exceptions\PaylinkChargeAlreadySubmittedException;
+use GetPayin\Paylink\Core\Exceptions\PaylinkChargeUnconfirmedException;
 use GetPayin\Paylink\Core\Exceptions\PaylinkValidationException;
 use GetPayin\Paylink\Core\Http\RequestExecutor;
 use GetPayin\Paylink\Core\Http\RequestOptions;
@@ -105,6 +106,11 @@ final class Cards
      * message (`raw['reason_code']` has its code). It has no invoice id; do not
      * retry it as if it were a transient failure.
      *
+     * A 2xx answer whose body is not a JSON object with its `data` throws
+     * {@see PaylinkChargeUnconfirmedException} with the real status: the outcome
+     * is unknown and the charge may have gone through, so check your records or
+     * the webhook before you charge again. It is never retried.
+     *
      * A repeat of a charge whose first attempt was recorded throws
      * {@see PaylinkChargeAlreadySubmittedException}: treat the outcome as unknown
      * and check your records or the webhook before you charge again.
@@ -124,6 +130,7 @@ final class Cards
             idempotencyKey: $spec->idempotent ? $idempotencyKey : null,
             envelope: true,
             acceptStatuses: [202],
+            unconfirmedOnMalformedSuccess: true,
         ));
 
         $data = isset($answer['data']) && is_array($answer['data']) ? $answer['data'] : null;
@@ -173,15 +180,18 @@ final class Cards
      * (`POST /api/v2/integration/tokens/authentication/complete`). Pass the
      * `cardToken`, `invoiceId` and `authenticationTransactionId` from the
      * authentication answer of {@see charge()} once the payer is back. A failed
-     * authentication throws {@see PaylinkApiException} with status 422. The call
-     * carries no idempotency key and the SDK does not retry it.
+     * authentication throws {@see PaylinkApiException} with status 422. A 2xx
+     * answer whose body is not a JSON object throws
+     * {@see PaylinkChargeUnconfirmedException} with the real status: the outcome
+     * is unknown and the card may have been charged. The call carries no
+     * idempotency key and the SDK does not retry it.
      *
      * @param  array<string, mixed>  $params
      * @return array{requiresAuthentication: false, invoiceId: int, invoiceNumber: string, amount: int, currency: string, paidStatus: string, cardToken: string}
      */
     public function completeAuthentication(array $params): array
     {
-        return $this->toChargeResult($this->send(FieldOrders::cardAuthenticationComplete(), $params, null));
+        return $this->toChargeResult($this->send(FieldOrders::cardAuthenticationComplete(), $params, null, true));
     }
 
     /**
@@ -203,7 +213,7 @@ final class Cards
      * @param  array<string, mixed>  $params
      * @return array<string, mixed>
      */
-    private function send(EndpointSpec $spec, array $params, ?string $idempotencyKey): array
+    private function send(EndpointSpec $spec, array $params, ?string $idempotencyKey, bool $movesMoney = false): array
     {
         $body = SignRequest::build($spec, $params, $this->config->publicToken, $this->config->hashToken());
 
@@ -212,6 +222,7 @@ final class Cards
             path: $spec->path,
             body: $body,
             idempotencyKey: $spec->idempotent ? $idempotencyKey : null,
+            unconfirmedOnMalformedSuccess: $movesMoney,
         ));
     }
 

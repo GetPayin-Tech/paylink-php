@@ -149,6 +149,25 @@ describe('vcc->charge', function (): void {
         }
     })->with([null, 'v-3']);
 
+    it('throws PaylinkChargeUnconfirmedException for a 2xx answer that is not a JSON object, with the real status, and never retries it', function (string $body, int $status, ?string $key): void {
+        [$client, $transport] = vccClient(new Response($status, $body), recordsAnswer(VCC_CHARGED, 201));
+
+        try {
+            $client->vcc->charge([...VCC_CARD, 'items' => [['productId' => 'p1', 'quantity' => 1]]], $key);
+            $this->fail('A PaylinkChargeUnconfirmedException was expected.');
+        } catch (PaylinkChargeUnconfirmedException $error) {
+            expect($error->status)->toBe($status)
+                ->and($error->getMessage())->toContain('outcome')->toContain('may have gone through')
+                ->and($transport->requests)->toHaveCount(1);
+        }
+    })->with([
+        'html, no key' => ['<html>ok</html>', 200, null],
+        'html, key' => ['<html>ok</html>', 200, 'v-4'],
+        'empty, key' => ['', 201, 'v-4'],
+        'a list' => ['[1,2]', 200, 'v-4'],
+        'a string' => ['"done"', 200, 'v-4'],
+    ]);
+
     it('keeps a plain decline a PaylinkApiException', function (): void {
         [$client] = vccClient(recordsAnswer(['success' => false, 'message' => 'Card declined.', 'fields' => []], 422));
 

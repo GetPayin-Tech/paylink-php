@@ -54,7 +54,9 @@ final class Vcc
      * {@see PaylinkChargeUnconfirmedException}: the card may already be charged,
      * so check your records or wait for the webhook before you charge again. A
      * repeated charge can also throw {@see PaylinkChargeAlreadySubmittedException}.
-     * Neither is ever retried.
+     * Neither is ever retried. A 2xx answer whose body is not a JSON object
+     * throws {@see PaylinkChargeUnconfirmedException} too, with the real status:
+     * the outcome is unknown and the card may have been charged.
      *
      * @param  array<string, mixed>  $params
      * @return array{invoiceId: int, invoiceNumber: string, amount: int, currency: string, paidStatus: string}
@@ -71,6 +73,7 @@ final class Vcc
             path: $spec->path,
             body: $body,
             idempotencyKey: $idempotencyKey,
+            unconfirmedOnMalformedSuccess: true,
         ));
 
         return [
