@@ -142,7 +142,10 @@ final class Webhooks
     }
 
     /**
-     * Non-throwing variant of {@see verify()}.
+     * Variant of {@see verify()} that returns false instead of throwing
+     * {@see PaylinkSignatureException}. It still throws
+     * {@see PaylinkValidationException} when `$hashToken` is given but empty, and
+     * {@see PaylinkException} when a string payload is not a JSON object.
      *
      * @param  array<string, mixed>|string  $payload
      */
