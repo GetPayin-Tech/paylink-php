@@ -13,22 +13,6 @@ use GetPayin\Paylink\Core\SignatureContext;
 use GetPayin\Paylink\Tests\Support\FakeTransport;
 
 /**
- * The first golden request whose name starts with the prefix.
- *
- * @return array<string, mixed>
- */
-function goldenRequestStartingWith(string $prefix): array
-{
-    foreach (goldenV2()['requests'] as $case) {
-        if (str_starts_with($case['name'], $prefix)) {
-            return $case;
-        }
-    }
-
-    throw new RuntimeException("No golden request starts with: {$prefix}");
-}
-
-/**
  * The first golden list case whose name starts with the prefix.
  *
  * @return array<string, mixed>

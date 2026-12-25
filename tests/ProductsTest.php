@@ -6,39 +6,12 @@ use GetPayin\Paylink\Core\Exceptions\PaylinkApiException;
 use GetPayin\Paylink\Core\Exceptions\PaylinkConflictException;
 use GetPayin\Paylink\Core\Exceptions\PaylinkNotFoundException;
 use GetPayin\Paylink\Core\Exceptions\PaylinkValidationException;
-use GetPayin\Paylink\Core\Http\Response;
-use GetPayin\Paylink\Core\PaylinkClient;
-use GetPayin\Paylink\Tests\Support\FakeTransport;
-
-const PRODUCT_RAW = [
-    'id' => '6f1c2a9b8d3e4', 'name' => 'Coffee beans 1 kg', 'description' => 'Whole beans', 'price' => 12345,
-    'currency' => 'USD', 'unit' => 'Box', 'images' => ['https://cdn.example.com/beans.png'],
-    'external_reference' => 'sku-1001', 'created_at' => '2026-12-24T10:00:00Z', 'updated_at' => '2026-12-24T11:00:00Z',
-];
 
 const PRODUCT_MAPPED = [
     'id' => '6f1c2a9b8d3e4', 'name' => 'Coffee beans 1 kg', 'description' => 'Whole beans', 'price' => 12345,
     'currency' => 'USD', 'unit' => 'Box', 'images' => ['https://cdn.example.com/beans.png'],
     'externalReference' => 'sku-1001', 'createdAt' => '2026-12-24T10:00:00Z', 'updatedAt' => '2026-12-24T11:00:00Z',
 ];
-
-/**
- * @param  array<string, mixed>  $body
- */
-function recordsAnswer(array $body, int $status = 200): Response
-{
-    return new Response($status, (string) json_encode($body));
-}
-
-/**
- * @return array{0: PaylinkClient, 1: FakeTransport}
- */
-function recordsClient(Response ...$responses): array
-{
-    $transport = new FakeTransport(...$responses);
-
-    return [makeClient($transport, 'test_hash_token_abc123'), $transport];
-}
 
 describe('products->list', function (): void {
     it('maps the page and the meta and signs the query', function (): void {

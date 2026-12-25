@@ -7,12 +7,6 @@ use GetPayin\Paylink\Core\Exceptions\PaylinkConflictException;
 use GetPayin\Paylink\Core\Exceptions\PaylinkNotFoundException;
 use GetPayin\Paylink\Core\Exceptions\PaylinkValidationException;
 
-const CUSTOMER_RAW = [
-    'id' => 'c9d8e7f6a5b4', 'display_name' => 'Jane Doe', 'first_name' => 'Jane', 'last_name' => 'Doe', 'contact_name' => null,
-    'email' => 'jane@example.com', 'phone' => '+201000000000', 'website' => null, 'vat_number' => null, 'currency' => 'EGP',
-    'external_reference' => 'cust-7', 'created_at' => '2026-12-24T10:00:00Z', 'updated_at' => '2026-12-24T11:00:00Z',
-];
-
 const CUSTOMER_MAPPED = [
     'id' => 'c9d8e7f6a5b4', 'displayName' => 'Jane Doe', 'firstName' => 'Jane', 'lastName' => 'Doe', 'contactName' => null,
     'email' => 'jane@example.com', 'phone' => '+201000000000', 'website' => null, 'vatNumber' => null, 'currency' => 'EGP',

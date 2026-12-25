@@ -35,26 +35,6 @@ function recordAnswer(string $method): Response
     }));
 }
 
-/**
- * The query parameters of a URL, decoded one by one. PHP's `parse_str` is not
- * used: it rewrites dots in names.
- *
- * @return array<string, string>
- */
-function queryOf(string $url): array
-{
-    $params = [];
-
-    foreach (explode('&', (string) parse_url($url, PHP_URL_QUERY)) as $pair) {
-        if ($pair !== '') {
-            [$name, $value] = explode('=', $pair, 2) + [1 => ''];
-            $params[urldecode($name)] = urldecode($value);
-        }
-    }
-
-    return $params;
-}
-
 it('signs a products or customers call as GetPayIn does', function (array $case): void {
     $transport = new FakeTransport(recordAnswer($case['method']));
     $client = makeClient($transport, goldenV2()['hashToken']);

@@ -31,9 +31,13 @@ final class SignRequest
 {
     private const MAX_ITEMS = 50;
 
+    private const MAX_ITEM_QUANTITY = 10_000;
+
+    private const MAX_PRODUCT_ID_LENGTH = 64;
+
     /**
      * @param  array<string, mixed>  $input
-     * @return array<string, string>
+     * @return array<string, string|array<int, array{product_id: string, quantity: int}>>
      */
     public static function build(EndpointSpec $spec, array $input, string $publicToken, string $hashToken): array
     {
@@ -61,7 +65,19 @@ final class SignRequest
         }
 
         foreach ($spec->fields as $field) {
-            $append($input[$field->sdk] ?? null, $field->wire, $field->signed, $field->uppercase);
+            $value = $input[$field->sdk] ?? null;
+
+            if ($field->items) {
+                self::appendItems($value, $field->wire, $body, $signedValues, $signedFields);
+
+                continue;
+            }
+
+            if ($field->skipBlank && self::isBlank($value)) {
+                continue;
+            }
+
+            $append($value, $field->wire, $field->signed, $field->uppercase);
         }
 
         if ($spec->countryStateBlock) {
@@ -74,6 +90,87 @@ final class SignRequest
             'signature' => Signature::build($signedValues, $hashToken),
             'signature_v2' => Signature::buildV2(SignatureContext::Request, $signedFields, $hashToken, $spec->operation),
         ];
+    }
+
+    /** A value GetPayIn reads as not sent: nothing, or text that is empty once trimmed. */
+    private static function isBlank(mixed $value): bool
+    {
+        return $value === null || (is_string($value) && ServerTrim::trim($value) === '');
+    }
+
+    /**
+     * Add the `items` list: checked against GetPayIn's rules (1 to 50 entries,
+     * each a saved product's id and a whole quantity from 1 to 10000), sent as a
+     * list of `{product_id, quantity}`, and signed one `product_id` and one
+     * `quantity` per entry in list order, which is how GetPayIn flattens it. A
+     * null or missing list is not sent. An empty list is refused here as it is by
+     * GetPayIn.
+     *
+     * @param  array<string, mixed>  $body
+     * @param  array<int, string>  $signedValues
+     * @param  array<string, string>  $signedFields
+     */
+    private static function appendItems(mixed $value, string $wireKey, array &$body, array &$signedValues, array &$signedFields): void
+    {
+        if ($value === null) {
+            return;
+        }
+
+        $entries = self::assertItems($value);
+
+        $body[$wireKey] = $entries;
+
+        foreach ($entries as $position => $entry) {
+            $quantity = (string) $entry['quantity'];
+
+            $signedValues[] = $entry['product_id'];
+            $signedValues[] = $quantity;
+            $signedFields["{$wireKey}.{$position}.product_id"] = $entry['product_id'];
+            $signedFields["{$wireKey}.{$position}.quantity"] = $quantity;
+        }
+    }
+
+    /**
+     * @return array<int, array{product_id: string, quantity: int}>
+     *
+     * @throws PaylinkValidationException
+     */
+    private static function assertItems(mixed $value): array
+    {
+        if (! is_array($value) || ! array_is_list($value) || count($value) < 1 || count($value) > self::MAX_ITEMS) {
+            throw new PaylinkValidationException('`items` must be a list of 1 to ' . self::MAX_ITEMS . ' entries.', 'items');
+        }
+
+        $entries = [];
+
+        foreach ($value as $position => $entry) {
+            $productId = is_array($entry) && is_string($entry['productId'] ?? null) ? ServerTrim::trim($entry['productId']) : '';
+            $quantity = is_array($entry) ? ($entry['quantity'] ?? null) : null;
+
+            if ($productId === '' || self::length($productId) > self::MAX_PRODUCT_ID_LENGTH) {
+                throw new PaylinkValidationException(
+                    "items[{$position}].productId must be the id of a saved product, at most " . self::MAX_PRODUCT_ID_LENGTH . ' characters.',
+                    'items',
+                );
+            }
+
+            if (! is_int($quantity) || $quantity < 1 || $quantity > self::MAX_ITEM_QUANTITY) {
+                throw new PaylinkValidationException(
+                    "items[{$position}].quantity must be a whole number from 1 to " . self::MAX_ITEM_QUANTITY . '.',
+                    'items',
+                );
+            }
+
+            $entries[] = ['product_id' => $productId, 'quantity' => $quantity];
+        }
+
+        return $entries;
+    }
+
+    /** The length of a text in characters, not bytes. */
+    private static function length(string $text): int
+    {
+        return count(preg_split('//u', $text, -1, PREG_SPLIT_NO_EMPTY) ?: []);
     }
 
     /**
