@@ -130,8 +130,9 @@ describe('the Laravel HTTP transport', function (): void {
 
         expect($answer->status)->toBe(422)->and($answer->body)->toBe('{"message":"no"}');
     })->with([
-        'no statistics' => [false],
-        'no handler error' => [true],
+        'no statistics' => ['none'],
+        'null handler error' => ['null'],
+        'clean cURL transfer, error number 0' => ['zero'],
     ]);
 
     it('lets an unrelated exception through unchanged', function (): void {

@@ -131,14 +131,23 @@ final class LaravelHttpTransport implements Transport
 
     /**
      * Whether the transfer behind a Laravel response reported a handler error, such
-     * as a connection closed before the whole body arrived. A Laravel version that
-     * keeps no transfer statistics on the response reports none.
+     * as a connection closed before the whole body arrived. The cURL handler reports
+     * its error number, which is `0` for a clean transfer, so `null` and `0` both
+     * mean no error; any other value, including an exception object from the stream
+     * handler, is one. A Laravel version that keeps no transfer statistics on the
+     * response reports none.
      */
     private function transferFailed(object $response): bool
     {
         $stats = $response->transferStats ?? null;
 
-        return is_object($stats) && method_exists($stats, 'getHandlerErrorData') && $stats->getHandlerErrorData() !== null;
+        if (! is_object($stats) || ! method_exists($stats, 'getHandlerErrorData')) {
+            return false;
+        }
+
+        $error = $stats->getHandlerErrorData();
+
+        return $error !== null && $error !== 0;
     }
 
     /**
