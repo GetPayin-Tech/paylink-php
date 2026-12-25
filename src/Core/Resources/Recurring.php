@@ -11,6 +11,7 @@ use GetPayin\Paylink\Core\Internal\FieldOrders;
 use GetPayin\Paylink\Core\Internal\SignRequest;
 use GetPayin\Paylink\Core\PaylinkClient;
 use GetPayin\Paylink\Core\Signature;
+use GetPayin\Paylink\Core\SignatureContext;
 
 /**
  * The `recurring` resource: create a mandate and manage its lifecycle — read
@@ -62,7 +63,7 @@ final class Recurring
         $data = $this->http->object(new RequestOptions(
             method: 'GET',
             path: $this->mandatePath($mandateId),
-            query: ['token' => $this->config->publicToken, 'signature' => $this->signMandate($mandateId)],
+            query: ['token' => $this->config->publicToken, ...$this->signMandate($mandateId, 'status')],
         ));
 
         return [
@@ -113,7 +114,7 @@ final class Recurring
         return $this->http->object(new RequestOptions(
             method: 'POST',
             path: $this->mandatePath($mandateId) . '/' . $action,
-            body: ['token' => $this->config->publicToken, 'signature' => $this->signMandate($mandateId)],
+            body: ['token' => $this->config->publicToken, ...$this->signMandate($mandateId, $action)],
         ));
     }
 
@@ -122,8 +123,24 @@ final class Recurring
         return '/api/v2/integration/recurring/' . rawurlencode($mandateId);
     }
 
-    private function signMandate(string $mandateId): string
+    /**
+     * Both signatures for a mandate call. The only signed value is the mandate id
+     * from the URL, which is not trimmed; version 2 binds it to the
+     * route's operation name, so a signature for `status` is not valid for
+     * `cancel`.
+     *
+     * @return array{signature: string, signature_v2: string}
+     */
+    private function signMandate(string $mandateId, string $action): array
     {
-        return Signature::build([$mandateId], $this->config->hashToken());
+        return [
+            'signature' => Signature::build([$mandateId], $this->config->hashToken()),
+            'signature_v2' => Signature::buildV2(
+                SignatureContext::Request,
+                ['mandate' => $mandateId],
+                $this->config->hashToken(),
+                'integration.v2.recurring.' . $action,
+            ),
+        ];
     }
 }

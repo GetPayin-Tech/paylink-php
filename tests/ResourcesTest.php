@@ -5,6 +5,7 @@ declare(strict_types=1);
 use GetPayin\Paylink\Core\Http\Response;
 use GetPayin\Paylink\Core\PaylinkClient;
 use GetPayin\Paylink\Core\Signature;
+use GetPayin\Paylink\Core\SignatureContext;
 use GetPayin\Paylink\Tests\Support\FakeTransport;
 
 const HASH = 'test_hash_token_abc123';
@@ -210,7 +211,11 @@ it('cancels a mandate with a uid-signed body', function (): void {
 
     expect($transport->lastRequest()['method'])->toBe('POST')
         ->and($transport->lastRequest()['url'])->toBe('https://api.test/api/v2/integration/recurring/M1/cancel')
-        ->and($transport->lastBody())->toBe(['token' => 'public_token', 'signature' => Signature::build(['M1'], HASH)])
+        ->and($transport->lastBody())->toBe([
+            'token' => 'public_token',
+            'signature' => Signature::build(['M1'], HASH),
+            'signature_v2' => Signature::buildV2(SignatureContext::Request, ['mandate' => 'M1'], HASH, 'integration.v2.recurring.cancel'),
+        ])
         ->and($result)->toBe(['cancelled' => true, 'status' => 'cancelled']);
 });
 
