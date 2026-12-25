@@ -18,7 +18,8 @@ namespace GetPayin\Paylink\Core\Webhook;
  *
  * `eventTriggeredAt`, `timezone`, `authCode`, `refundAmount` and `refundCurrency`
  * are delivered outside both signatures. Read them as information, not proof; for
- * a refund, confirm the amount with `payments->checkStatus` if it matters.
+ * a refund, confirm the amount against your own refund record or the GetPayIn
+ * dashboard if it matters: `payments->checkStatus` does not return an amount.
  *
  * The card properties are filled only on `card_token.created`, and only once the
  * card was actually vaulted: a `card_token.failed` event carries the tokenisation

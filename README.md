@@ -439,7 +439,7 @@ What you can trust on the result:
 
 - `$event->signatureVersion` is `2` or `1`. At **version 2**, every field the signature covers is verified, `event` included.
 - At **version 1**, only `success`, `invoiceId` and `invoiceStatus` are verified. `event` and `message` are `null`; the name and text the payload claims are on `unverifiedEvent` and `unverifiedMessage`. Everything else stays on `raw` and is not authenticated.
-- `eventTriggeredAt`, `timezone`, `authCode`, `refundAmount` and `refundCurrency` are delivered **outside both signatures**. Use them as information, not proof. For a refund, confirm the amount with `payments->checkStatus` if it matters.
+- `eventTriggeredAt`, `timezone`, `authCode`, `refundAmount` and `refundCurrency` are delivered **outside both signatures**. Use them as information, not proof. For a refund, confirm the amount against your own refund record or the GetPayIn dashboard if it matters: `payments->checkStatus` does not return an amount.
 
 > PayLink webhook signatures carry no timestamp, so verification does not protect against replay. Pair it with your own idempotency keyed on `invoice_id`.
 
