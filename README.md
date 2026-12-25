@@ -445,12 +445,12 @@ What you can trust on the result:
 
 ## Return links
 
-After paying, the payer is sent back to your `redirectionUrl` (or, for a mobile app integration, to your app's return link) with the outcome on the address. `returnLinks->verify` checks it the same way, and takes the link itself (`https://...` or `myapp://...`), just its query string, or the query parameters as an array.
+After paying, the payer is sent back to your `redirectionUrl` (or, for a mobile app integration, to your app's return link) with the outcome on the address. `returnLinks->verify` checks it the same way. On your server, pass it the query parameters as an array, `$request->query()` in Laravel or `$_GET` in plain PHP: that is the array your code reads, so it is the one to verify.
 
 The `redirectionUrl` you register for a payment must not contain a `#fragment`. The result parameters are added to it as a query string, and a fragment is never sent to your server. A fragment on a link you pass to `verify` is ignored.
 
 ```php
-$link = $paylink->returnLinks->verify($request->fullUrl(), [
+$link = $paylink->returnLinks->verify($request->query(), [
     'context' => 'redirect', // 'app_return' for a mobile app's return link
     'expectedState' => $session->get('returnState'), // the returnState you sent
     // 'requireSignatureV2' => false, // only if your integration does not send signature_v2
@@ -461,11 +461,13 @@ $link->invoiceId;
 $link->externalReference; // signed, when you sent one
 ```
 
-When your framework hands you the parsed query parameters (in Laravel, `$request->query()`), you can pass that array instead of `$request->fullUrl()`: the verifier then reads exactly the values your code reads afterwards.
+Act on the values in the returned result (`$link->success`, `$link->invoiceId` and the rest), not on the request's own parameters: only the returned values were verified.
+
+`$request->fullUrl()`, `getQueryString()` and `getRequestUri()` can differ from what PHP parsed into `$request->query()`, so they are not the input for a server-side check. PHP and the framework may rename, merge or drop parameters before your code sees them, and a check on the text cannot see a parameter that is already gone. The string form (the whole address, or just its query string) is for a link your app received itself, such as an app deep link your app posts to your server. Even then, only the returned values count.
 
 `success`, `invoice_id`, `invoice_status`, `message` and `external_reference` are signed, and verified under `signature_v2`. Under version 1 only `success`, `invoiceId` and `invoiceStatus` are: `message` and `externalReference` are `null` and the text the link claims is on `unverifiedMessage`. `state` is returned unsigned for your own check, and `expectedState` makes that check for you. Other fields on the link are not verified. As with webhooks, a link that carries `signature_v2` must verify under it. Unlike `webhooks->verify`, a return link that carries none is refused by default, because version 2 is the stronger check; pass `'requireSignatureV2' => false` to accept a version 1 link.
 
-If you do not want the `state` check, leave `expectedState` out of the options. A key that is present with a `null` or empty value is refused, because it usually means the state you stored was lost and skipping the check would accept any `state`. An option the SDK does not know is refused for the same reason. A parameter the verifier reads must be a single string or number: when you pass the parameters as an array, a repeated or bracketed name that your framework parsed into a list is refused, and so is a name repeated in a link. PHP renames some query names when it reads them (a `.`, a space, a `+` or an unmatched `[` becomes `_`, and a name is cut at a NUL), so `invoice.status` reaches your code as `invoice_status`. A link with such a name for a parameter the verifier reads is refused when you pass it as a string, since the verified value and the one your code reads would not be the same. Each parameter is checked on its own, so the order of the parameters in the link does not matter, and a link with more parameters than PHP's `max_input_vars` is refused.
+If you do not want the `state` check, leave `expectedState` out of the options. A key that is present with a `null` or empty value is refused, because it usually means the state you stored was lost and skipping the check would accept any `state`. An option the SDK does not know is refused for the same reason. A parameter the verifier reads must be a single string or number: when you pass the parameters as an array, a repeated or bracketed name that your framework parsed into a list is refused, and so is a name repeated in a link. PHP renames some query names when it reads them (a `.`, a space, a `+` or an unmatched `[` becomes `_`, and a name is cut at a NUL), so `invoice.status` reaches your code as `invoice_status`. A link with such a name for a parameter the verifier reads is refused when you pass it as a string, since the verified value and the one your code reads would not be the same. When you pass a string, the SDK reads it again with PHP's own parser and refuses what it can see PHP would read differently: a renamed or cut name, a name nested deeper than PHP allows, and a link with more pairs than `max_input_vars`. It cannot see what PHP dropped before the string reached you, which is why the array form is the check for a server.
 
 A payer controls their own browser, so treat the webhook as the record of the payment and the return link as what to show them.
 

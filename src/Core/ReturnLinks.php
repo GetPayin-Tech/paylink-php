@@ -53,11 +53,27 @@ final class ReturnLinks
      * {@see PaylinkSignatureException} when a signature is missing or does not
      * match, or when `expectedState` is given and the link's `state` differs.
      *
-     * `$link` is the full address (a web page's `https://...` or an app's
-     * `myapp://...` deep link), just its query string, or the query parameters as
-     * an array. A parameter the verifier reads must be a string or a number: a
-     * framework may parse a repeated or bracketed name into an array, and that
-     * must never be joined into a value that could match `expectedState`.
+     * `$link` is the query parameters as an array, or a string: the full address
+     * (a web page's `https://...` or an app's `myapp://...` deep link) or just its
+     * query string.
+     *
+     * On a server, pass the array your framework parsed (`$request->query()` in
+     * Laravel, `$_GET` in plain PHP): that is what your code reads, so it is what
+     * must be verified. `fullUrl()`, `getQueryString()` and `getRequestUri()` can
+     * differ from what PHP parsed, so they are not the input for a server-side
+     * check. A string is for a link your app received itself, such as an app deep
+     * link posted to your server.
+     *
+     * Act only on the values of the returned {@see VerifiedReturnLink}, never on
+     * the request's own parameters: only the returned values were verified.
+     *
+     * A parameter the verifier reads must be a string or a number: a framework
+     * may parse a repeated or bracketed name into an array, so such a parameter
+     * is refused. A signed parameter
+     * that is `null` is read as an empty string, which is how GetPayIn signs an
+     * empty value and what `ConvertEmptyStringsToNull` leaves of `message=`. The
+     * values GetPayIn puts on a link have no white space at either end, so
+     * `TrimStrings` leaves them as they are.
      *
      * Options:
      * - `context` (required): `redirect` for the address the payer's browser
@@ -130,7 +146,9 @@ final class ReturnLinks
     }
 
     /**
-     * Non-throwing variant of {@see verify()}. A misuse of the options still
+     * Non-throwing variant of {@see verify()}, with the same input rules: pass
+     * `$request->query()` on a server. It returns no values, so call {@see verify()}
+     * and act on what it returns. A misuse of the options still
      * throws {@see PaylinkValidationException}: that is a bug in the caller, not
      * a bad link.
      *
