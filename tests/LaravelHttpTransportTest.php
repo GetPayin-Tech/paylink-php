@@ -108,6 +108,32 @@ describe('the Laravel HTTP transport', function (): void {
         $this->fail('No PaylinkConnectionException was thrown.');
     })->with([200, 302, 422, 503]);
 
+    it('turns a Laravel RequestException whose transfer reported a handler error into a connection error', function (): void {
+        $response = new LaravelResponse(422, '{"succ');
+        $response->transferStats = new TransferStats(18);
+        Http::$throw = new RequestException($response);
+
+        expect(fn () => (new LaravelHttpTransport)->send('POST', 'https://api.test/x', [], '{}', 1000))
+            ->toThrow(PaylinkConnectionException::class);
+    });
+
+    it('returns the response of a Laravel RequestException whose transfer reported no error', function (string $keepsStatistics): void {
+        $response = new LaravelResponse(422, '{"message":"no"}');
+        $response->transferStats = match ($keepsStatistics) {
+            'none' => null,
+            'null' => new TransferStats,
+            'zero' => new TransferStats(0),
+        };
+        Http::$throw = new RequestException($response);
+
+        $answer = (new LaravelHttpTransport)->send('POST', 'https://api.test/x', [], '{}', 1000);
+
+        expect($answer->status)->toBe(422)->and($answer->body)->toBe('{"message":"no"}');
+    })->with([
+        'no statistics' => [false],
+        'no handler error' => [true],
+    ]);
+
     it('lets an unrelated exception through unchanged', function (): void {
         Http::$throw = new LogicException('boom');
 

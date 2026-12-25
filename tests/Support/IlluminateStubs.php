@@ -38,6 +38,18 @@ namespace GuzzleHttp\Exception {
     class ServerException extends BadResponseException {}
 }
 
+namespace GuzzleHttp {
+    class TransferStats
+    {
+        public function __construct(private mixed $handlerErrorData = null) {}
+
+        public function getHandlerErrorData(): mixed
+        {
+            return $this->handlerErrorData;
+        }
+    }
+}
+
 namespace GuzzleHttp\Psr7 {
     class Response
     {
@@ -73,6 +85,8 @@ namespace Illuminate\Http\Client {
 
     class Response
     {
+        public ?object $transferStats = null;
+
         /**
          * @param  array<string, array<int, string>>  $headers
          */

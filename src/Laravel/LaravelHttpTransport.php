@@ -109,7 +109,11 @@ final class LaravelHttpTransport implements Transport
         if (is_a($error, 'Illuminate\\Http\\Client\\RequestException')) {
             $response = $error->response ?? null;
 
-            return is_object($response) ? $this->toResponse($response) : null;
+            if (! is_object($response) || $this->transferFailed($response)) {
+                return null;
+            }
+
+            return $this->toResponse($response);
         }
 
         if (! is_a($error, 'GuzzleHttp\\Exception\\BadResponseException')) {
@@ -123,6 +127,18 @@ final class LaravelHttpTransport implements Transport
             (string) $response->getBody(),
             $this->normalizeHeaders($response->getHeaders()),
         );
+    }
+
+    /**
+     * Whether the transfer behind a Laravel response reported a handler error, such
+     * as a connection closed before the whole body arrived. A Laravel version that
+     * keeps no transfer statistics on the response reports none.
+     */
+    private function transferFailed(object $response): bool
+    {
+        $stats = $response->transferStats ?? null;
+
+        return is_object($stats) && method_exists($stats, 'getHandlerErrorData') && $stats->getHandlerErrorData() !== null;
     }
 
     /**
