@@ -565,6 +565,24 @@ describe('text before the first question mark', function (): void {
         'a separator' => 'a;b',
     ]);
 
+    it('accepts a single leading ? with nothing before it, the form of location.search', function (): void {
+        $query = (string) parse_url(goldenLink('redirect, paid, with an external_reference')['url'], PHP_URL_QUERY);
+        $options = ['context' => 'redirect'];
+
+        expect(returnLinks()->isValid('?' . $query, $options))->toBeTrue()
+            ->and(returnLinks()->verify('?' . $query, $options)->invoiceId)->toBe(returnLinks()->verify($query, $options)->invoiceId);
+    });
+
+    it('still refuses a leading ? that is doubled or holds a second ?', function (string $prefix, string $suffix): void {
+        $query = (string) parse_url(goldenLink('redirect, paid, with an external_reference')['url'], PHP_URL_QUERY);
+
+        expect(returnLinks()->isValid($prefix . $query . $suffix, ['context' => 'redirect']))->toBeFalse();
+    })->with([
+        'two leading marks' => ['??', ''],
+        'a mark inside the query' => ['?', '&z=a?b'],
+        'a fragment' => ['?', '#f'],
+    ]);
+
     it('refuses a raw ? after the first one', function (): void {
         $query = (string) parse_url(goldenLink('redirect, paid, with an external_reference')['url'], PHP_URL_QUERY);
 

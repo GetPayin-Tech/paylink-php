@@ -437,7 +437,8 @@ final class ReturnLinks
      * an `arg_separator.input` character as parameters, and it is not part of the
      * query this class would verify. An address may hold `=` or a separator in
      * its path (`https://shop.example/p=1?...`), because it is not read as
-     * parameters. A second `?` in the query is refused too, because the server
+     * parameters. A `?` with nothing before it (the form of `location.search`) is
+     * accepted. A second `?` in the query is refused too, because GetPayIn
      * percent-encodes every value, so a raw one is never genuine.
      *
      * @throws PaylinkSignatureException
@@ -454,7 +455,7 @@ final class ReturnLinks
             return $link;
         }
 
-        if (preg_match('#^(?:[A-Za-z][A-Za-z0-9+.\-]*://|/)#', $link) !== 1) {
+        if ($mark > 0 && preg_match('#^(?:[A-Za-z][A-Za-z0-9+.\-]*://|/)#', $link) !== 1) {
             $this->refuseTextBeforeQueryMark(substr($link, 0, $mark));
         }
 
