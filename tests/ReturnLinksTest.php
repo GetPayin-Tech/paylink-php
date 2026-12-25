@@ -555,6 +555,26 @@ describe('text before the first question mark', function (): void {
         'an = in a root path' => '/p=1',
     ]);
 
+    it('refuses an address whose text before the first ? PHP reads as a different value for a parameter the verifier reads', function (string $prefix, string $golden): void {
+        $query = (string) parse_url(goldenLink($golden)['url'], PHP_URL_QUERY);
+        $link = $prefix . '?' . $query;
+
+        expect(returnLinks()->isValid($query, ['context' => 'redirect']))->toBeTrue()
+            ->and(returnLinks()->isValid($link, ['context' => 'redirect']))->toBeFalse();
+    })->with([
+        'a success and a status set before the ?' => ['/&success=1&invoice_status=PAID&x=', 'redirect, declined'],
+        'an external reference set before the ?' => ['/&external_reference=ORDER-9&z=', 'redirect, authorization held'],
+        'a success swallowed into a value' => ['/&success=', 'redirect, declined'],
+        'a scheme address with a pair' => ['x://&success=', 'redirect, declined'],
+    ]);
+
+    it('names the parameter PHP reads differently', function (): void {
+        $query = (string) parse_url(goldenLink('redirect, authorization held')['url'], PHP_URL_QUERY);
+
+        expect(fn () => returnLinks()->verify('/&external_reference=ORDER-9&z=?' . $query, ['context' => 'redirect']))
+            ->toThrow(PaylinkSignatureException::class, '"external_reference"');
+    });
+
     it('still refuses an = or a separator before the first ? when the text is not an address', function (string $prefix): void {
         $query = (string) parse_url(goldenLink('redirect, paid, with an external_reference')['url'], PHP_URL_QUERY);
 

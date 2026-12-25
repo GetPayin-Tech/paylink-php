@@ -340,6 +340,7 @@ final class ReturnLinks
         if (is_string($link)) {
             $this->assertPhpReadsEachPairTheSame($this->segments($link));
             $this->assertPhpReadsTheSame($this->queryOf($link), $params);
+            $this->assertPhpReadsTheWholeLinkTheSame($link, $params);
         }
 
         return $params;
@@ -511,6 +512,48 @@ final class ReturnLinks
                 : ! array_key_exists($name, $registered);
 
             if (! $same) {
+                $this->refuse("Return link is read differently by PHP for the \"{$name}\" parameter.");
+            }
+        }
+    }
+
+    /**
+     * Refuse an address whose text before the first `?` holds `=` or an
+     * `arg_separator.input` character when PHP reads a parameter out of it that
+     * the query does not give. The address is not part of the query this class
+     * verifies, but PHP's `$_GET` is built from the whole string, so the whole
+     * string is read once with `parse_str`: every parameter the verifier reads
+     * that comes out present must match this class's value, and must not be
+     * present when this class has none. A parameter PHP does not read at all
+     * stays allowed, so a genuine address such as `https://shop.example/p=1?...`
+     * still verifies.
+     *
+     * @param  array<string, string>  $params
+     *
+     * @throws PaylinkSignatureException
+     */
+    private function assertPhpReadsTheWholeLinkTheSame(string $link, array $params): void
+    {
+        $mark = strpos($link, '?');
+
+        if ($mark === false || $mark === 0) {
+            return;
+        }
+
+        $before = substr($link, 0, $mark);
+
+        if (preg_match('/[=' . preg_quote($this->argSeparators(), '/') . ']/', $before) !== 1) {
+            return;
+        }
+
+        @parse_str($link, $registered);
+
+        foreach (self::SINGLE_VALUE_PARAMETERS as $name) {
+            if (! array_key_exists($name, $registered)) {
+                continue;
+            }
+
+            if (! array_key_exists($name, $params) || $registered[$name] !== $params[$name]) {
                 $this->refuse("Return link is read differently by PHP for the \"{$name}\" parameter.");
             }
         }
