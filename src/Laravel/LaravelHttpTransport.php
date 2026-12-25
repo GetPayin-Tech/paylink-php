@@ -9,6 +9,7 @@ use GetPayin\Paylink\Core\Http\Response;
 use GetPayin\Paylink\Core\Http\Transport;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
+use Throwable;
 
 /**
  * A {@see Transport} that routes requests through Laravel's HTTP client (the
@@ -25,9 +26,21 @@ use Illuminate\Support\Facades\Http;
  * The core SDK does not depend on Laravel; this adapter is the opt-in bridge and
  * requires illuminate/http (already present in any Laravel app).
  *
- * A timeout or network failure surfaces as a {@see PaylinkConnectionException},
- * as with the cURL transport, so a retry-safe call is retried. The Laravel
- * exception is kept as its previous exception.
+ * A timeout, a refused connection or a connection lost before a response surfaces as a
+ * {@see PaylinkConnectionException}, as with the cURL transport, so a retry-safe
+ * call is retried. The original exception (Laravel's ConnectionException or a
+ * Guzzle TransferException) is kept as its previous exception.
+ *
+ * A complete HTTP response that Laravel or Guzzle raised as an exception is
+ * returned as a response, so its status is mapped as it is for the cURL
+ * transport: Laravel's RequestException (12.25 and newer), which carries the
+ * server's own status, and Guzzle's `BadResponseException` (`ClientException` or
+ * `ServerException`), a 4xx or 5xx raised under `http_errors` on Laravel 12.24 and
+ * older. A body cut off mid-transfer is a connection error, as it is for the
+ * cURL transport: on Laravel 12.25 and newer the RequestException's response
+ * reports a handler error in its transfer statistics, and on older versions
+ * Guzzle raises a plain `RequestException`. A cut-off 2xx stays a
+ * {@see ConnectionException}.
  */
 final class LaravelHttpTransport implements Transport
 {
@@ -44,10 +57,56 @@ final class LaravelHttpTransport implements Transport
 
         try {
             $response = $request->send($method, $url);
-        } catch (ConnectionException $error) {
+        } catch (Throwable $error) {
+            $carried = $this->carriedResponse($error);
+
+            if ($carried !== null) {
+                return $this->toResponse($carried);
+            }
+
+            if (! $this->isTransferFailure($error)) {
+                throw $error;
+            }
+
             throw new PaylinkConnectionException("Request to {$url} failed: {$error->getMessage()}", 0, $error);
         }
 
+        return $this->toResponse($response);
+    }
+
+    /**
+     * Whether the error is a transfer failure: Laravel's ConnectionException, any
+     * Guzzle TransferException, or Laravel's RequestException (reached here only
+     * when it carries no response). Class names are compared as strings so neither
+     * library is a hard dependency.
+     */
+    private function isTransferFailure(Throwable $error): bool
+    {
+        return $error instanceof ConnectionException
+            || is_a($error, 'GuzzleHttp\\Exception\\TransferException')
+            || is_a($error, 'Illuminate\\Http\\Client\\RequestException');
+    }
+
+    /**
+     * The response held by a Laravel RequestException, or null when the error is
+     * another type or holds none.
+     */
+    private function carriedResponse(Throwable $error): ?object
+    {
+        if (! is_a($error, 'Illuminate\\Http\\Client\\RequestException')) {
+            return null;
+        }
+
+        $response = $error->response ?? null;
+
+        return is_object($response) ? $response : null;
+    }
+
+    /**
+     * @param  object  $response  A Laravel HTTP client response.
+     */
+    private function toResponse(object $response): Response
+    {
         return new Response($response->status(), $response->body(), $this->normalizeHeaders($response->headers()));
     }
 

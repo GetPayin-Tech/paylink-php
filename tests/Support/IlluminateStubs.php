@@ -8,18 +8,65 @@ declare(strict_types=1);
  * file only when the real classes are missing.
  */
 
+namespace GuzzleHttp\Exception {
+    use RuntimeException;
+
+    class TransferException extends RuntimeException {}
+
+    class RequestException extends TransferException {}
+}
+
 namespace Illuminate\Http\Client {
     use Exception;
 
     class ConnectionException extends Exception {}
+
+    class Response
+    {
+        /**
+         * @param  array<string, array<int, string>>  $headers
+         */
+        public function __construct(private int $status = 200, private string $body = '', private array $headers = []) {}
+
+        public function status(): int
+        {
+            return $this->status;
+        }
+
+        public function body(): string
+        {
+            return $this->body;
+        }
+
+        /**
+         * @return array<string, array<int, string>>
+         */
+        public function headers(): array
+        {
+            return $this->headers;
+        }
+    }
+
+    class RequestException extends Exception
+    {
+        public function __construct(public ?Response $response = null)
+        {
+            parent::__construct('HTTP request returned status code ' . ($response?->status() ?? 0));
+        }
+    }
 }
 
 namespace Illuminate\Support\Facades {
     use Illuminate\Http\Client\ConnectionException;
+    use Illuminate\Http\Client\Response;
 
     class Http
     {
         public static string $failure = 'cURL error 28: Operation timed out';
+
+        public static ?\Throwable $throw = null;
+
+        public static ?Response $reply = null;
 
         /**
          * @param  array<string, string>  $headers
@@ -39,9 +86,13 @@ namespace Illuminate\Support\Facades {
             return $this;
         }
 
-        public function send(string $method, string $url): never
+        public function send(string $method, string $url): Response
         {
-            throw new ConnectionException(self::$failure);
+            if (self::$reply !== null) {
+                return self::$reply;
+            }
+
+            throw self::$throw ?? new ConnectionException(self::$failure);
         }
     }
 }
