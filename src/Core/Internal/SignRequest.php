@@ -64,24 +64,28 @@ final class SignRequest
             self::assertCountryStateBlock($input);
         }
 
+        $appendBlock = static function () use ($spec, $input, $append): void {
+            if ($spec->countryStateBlock) {
+                self::appendCountryStateBlock($input, $append);
+            }
+        };
+
         foreach ($spec->fields as $field) {
             $value = $input[$field->sdk] ?? null;
 
             if ($field->items) {
                 self::appendItems($value, $field->wire, $body, $signedValues, $signedFields);
-
-                continue;
+            } elseif (! ($field->skipBlank && self::isBlank($value))) {
+                $append($value, $field->wire, $field->signed, $field->uppercase);
             }
 
-            if ($field->skipBlank && self::isBlank($value)) {
-                continue;
+            if ($field->wire === $spec->countryStateAfter) {
+                $appendBlock();
             }
-
-            $append($value, $field->wire, $field->signed, $field->uppercase);
         }
 
-        if ($spec->countryStateBlock) {
-            self::appendCountryStateBlock($input, $append);
+        if ($spec->countryStateAfter === null) {
+            $appendBlock();
         }
 
         return [

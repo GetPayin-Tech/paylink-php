@@ -106,7 +106,8 @@ final class FieldOrders
             new FieldSpec('country', 'country'),
             new FieldSpec('address', 'address'),
             new FieldSpec('city', 'city'),
-        ], countryStateBlock: true, idempotent: true);
+            new FieldSpec('items', 'items', items: true),
+        ], countryStateBlock: true, idempotent: true, countryStateAfter: 'city');
     }
 
     /**
@@ -145,7 +146,34 @@ final class FieldOrders
             new FieldSpec('country', 'country'),
             new FieldSpec('address', 'address'),
             new FieldSpec('city', 'city'),
-        ], countryStateBlock: true, idempotent: true);
+            new FieldSpec('cvv', 'cvv'),
+            new FieldSpec('customerIp', 'customer_ip'),
+            new FieldSpec('userAgent', 'user_agent'),
+            new FieldSpec('deviceFingerprintId', 'device_fingerprint_id'),
+            new FieldSpec('authenticationReturnUrl', 'authentication_return_url'),
+            new FieldSpec('authenticationChallenge', 'authentication_challenge'),
+            new FieldSpec('authenticationReferenceId', 'authentication_reference_id'),
+            new FieldSpec('items', 'items', items: true),
+        ], countryStateBlock: true, idempotent: true, countryStateAfter: 'city');
+    }
+
+    /** The first step of a 3-D Secure charge: profile the payer's device. Nothing is charged. */
+    public static function cardAuthenticationSetup(): EndpointSpec
+    {
+        return new EndpointSpec('POST', '/api/v2/integration/tokens/authentication/setup', 'integration.v2.tokens.authentication.setup', [
+            new FieldSpec('cardToken', 'card_token'),
+            new FieldSpec('reference', 'reference'),
+        ]);
+    }
+
+    /** The last step of a 3-D Secure charge: finish the charge the issuer paused. */
+    public static function cardAuthenticationComplete(): EndpointSpec
+    {
+        return new EndpointSpec('POST', '/api/v2/integration/tokens/authentication/complete', 'integration.v2.tokens.authentication.complete', [
+            new FieldSpec('cardToken', 'card_token'),
+            new FieldSpec('invoiceId', 'invoice_id'),
+            new FieldSpec('authenticationTransactionId', 'authentication_transaction_id'),
+        ]);
     }
 
     public static function cardRevoke(): EndpointSpec

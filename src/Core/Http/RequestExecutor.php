@@ -256,6 +256,10 @@ final class RequestExecutor
 
         $parsed = $this->safeJsonParse($response->body);
 
+        if (is_array($parsed) && in_array($response->status, $options->acceptStatuses, true)) {
+            return $parsed;
+        }
+
         if (! $response->isSuccessful() || $this->isFailureEnvelope($parsed)) {
             throw $this->toApiError(
                 $response->status,

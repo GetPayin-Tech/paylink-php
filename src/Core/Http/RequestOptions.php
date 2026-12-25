@@ -18,12 +18,17 @@ namespace GetPayin\Paylink\Core\Http;
  *   that are pure reads (check-status) so they can be retried.
  * - `envelope` resolves with the whole success envelope instead of its `data`,
  *   for answers that carry more beside it (a list's `meta`).
+ * - `acceptStatuses` lists HTTP statuses, other than 2xx, whose body is an answer
+ *   and not an error: it resolves with the whole body, unparsed into `data`. A
+ *   charge that waits for the payer to authenticate answers 202 with
+ *   `success: false`.
  */
 final class RequestOptions
 {
     /**
      * @param  array<string, mixed>|null  $body
      * @param  array<string, string>|null  $query
+     * @param  array<int, int>  $acceptStatuses
      */
     public function __construct(
         public readonly string $method,
@@ -33,5 +38,6 @@ final class RequestOptions
         public readonly ?string $idempotencyKey = null,
         public readonly ?bool $replaySafe = null,
         public readonly bool $envelope = false,
+        public readonly array $acceptStatuses = [],
     ) {}
 }

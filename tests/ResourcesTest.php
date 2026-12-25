@@ -168,7 +168,7 @@ it('charges a stored token, signing card_token first', function (): void {
             HASH
         ))
         ->and($result)->toBe([
-            'invoiceId' => 11, 'invoiceNumber' => 'INV-11', 'amount' => 100,
+            'requiresAuthentication' => false, 'invoiceId' => 11, 'invoiceNumber' => 'INV-11', 'amount' => 100,
             'currency' => 'USD', 'paidStatus' => 'PAID', 'cardToken' => 'tok_1',
         ]);
 });

@@ -5,10 +5,14 @@ declare(strict_types=1);
 namespace GetPayin\Paylink\Core\Resources;
 
 use GetPayin\Paylink\Core\Config;
+use GetPayin\Paylink\Core\Exceptions\PaylinkApiException;
+use GetPayin\Paylink\Core\Exceptions\PaylinkChargeAlreadySubmittedException;
+use GetPayin\Paylink\Core\Exceptions\PaylinkValidationException;
 use GetPayin\Paylink\Core\Http\RequestExecutor;
 use GetPayin\Paylink\Core\Http\RequestOptions;
 use GetPayin\Paylink\Core\Internal\EndpointSpec;
 use GetPayin\Paylink\Core\Internal\FieldOrders;
+use GetPayin\Paylink\Core\Internal\ServerTrim;
 use GetPayin\Paylink\Core\Internal\SignRequest;
 use GetPayin\Paylink\Core\PaylinkClient;
 
@@ -66,21 +70,118 @@ final class Cards
     /**
      * Charge a previously vaulted card (`POST /api/v2/integration/tokens/charge`).
      *
+     * Pass `items` (1 to 50 saved products as `['productId' => ..., 'quantity' => ...]`)
+     * instead of `price`, `product` and `currency`: the amount is the sum of price
+     * times quantity, the products' currency is used, and a `currency` you send
+     * must be that currency. `firstName`, `lastName` and the billing address are
+     * optional: left out, the charge uses the customer stored with the card. When
+     * you send a `country`, a United States or Canadian one still needs its state
+     * and postal code.
+     *
+     * Pass `cvv` (3 or 4 digits, for a charge the payer is present for; sent to
+     * the gateway for this one charge and never stored), `customerIp`, `userAgent`
+     * and `deviceFingerprintId` when the payer is present, for the gateway's
+     * checks. Send the payer's own device, not your server's.
+     *
+     * To ask for 3-D Secure, run the flow below. A charge that sends no
+     * authentication fields never resolves to an authentication step.
+     *
+     * 1. Call {@see setupAuthentication()}, and load its `deviceDataCollectionUrl`
+     *    in the payer's browser with its `accessToken`.
+     * 2. Call `charge` with `authenticationReferenceId` set to the `referenceId`
+     *    and `authenticationReturnUrl` set to where the issuer returns the payer.
+     *    `authenticationChallenge` is `preference` to ask the issuer to challenge
+     *    the payer or `mandate` to require it; the issuer may still decide
+     *    otherwise.
+     * 3. If the answer has `requiresAuthentication` true, show the payer the
+     *    issuer's page: post `accessToken` to `stepUpUrl`. Nothing was charged and
+     *    nothing was declined. This answer is returned, not thrown, although the
+     *    API sends it as HTTP 202 with `success` false.
+     * 4. When the payer returns, call {@see completeAuthentication()} with the
+     *    `invoiceId` and `authenticationTransactionId` of that answer.
+     *
+     * A declined charge, including a failed authentication, throws
+     * {@see PaylinkApiException} with status 422 and the gateway's reason in the
+     * message (`raw['reason_code']` has its code). It has no invoice id; do not
+     * retry it as if it were a transient failure.
+     *
+     * A repeat of a charge whose first attempt was recorded throws
+     * {@see PaylinkChargeAlreadySubmittedException}: treat the outcome as unknown
+     * and check your records or the webhook before you charge again.
+     *
      * @param  array<string, mixed>  $params
-     * @return array{invoiceId: int, invoiceNumber: string, amount: int, currency: string, paidStatus: string, cardToken: string}
+     * @return array{requiresAuthentication: false, invoiceId: int, invoiceNumber: string, amount: int, currency: string, paidStatus: string, cardToken: string}|array{requiresAuthentication: true, invoiceId: int, cardToken: string, stepUpUrl: string, accessToken: string, authenticationTransactionId: string, message: string|null}
      */
     public function charge(array $params, ?string $idempotencyKey = null): array
     {
-        $data = $this->send(FieldOrders::cardCharge(), $params, $idempotencyKey);
+        $this->assertChargeParams($params);
+
+        $spec = FieldOrders::cardCharge();
+        $answer = $this->http->object(new RequestOptions(
+            method: 'POST',
+            path: $spec->path,
+            body: SignRequest::build($spec, $params, $this->config->publicToken, $this->config->hashToken()),
+            idempotencyKey: $spec->idempotent ? $idempotencyKey : null,
+            envelope: true,
+            acceptStatuses: [202],
+        ));
+
+        $data = isset($answer['data']) && is_array($answer['data']) ? $answer['data'] : null;
+
+        if (($answer['status'] ?? null) === 'requires_authentication') {
+            return $this->toAuthenticationRequired($answer, $data);
+        }
+
+        if (($answer['success'] ?? null) !== true || $data === null) {
+            throw new PaylinkApiException(
+                is_string($answer['message'] ?? null) ? $answer['message'] : 'The charge did not complete and did not ask for authentication.',
+                202,
+                null,
+                $answer,
+            );
+        }
+
+        return $this->toChargeResult($data);
+    }
+
+    /**
+     * Begin 3-D Secure on a saved card
+     * (`POST /api/v2/integration/tokens/authentication/setup`). Nothing is
+     * charged. Load the returned `deviceDataCollectionUrl` in the payer's browser
+     * with the `accessToken`, then pass `referenceId` as `authenticationReferenceId`
+     * to {@see charge()}. `reference` is your own name for it in the gateway's
+     * records; the card token is used when you send none. The call carries no
+     * idempotency key and the SDK does not retry it.
+     *
+     * @param  array<string, mixed>  $params
+     * @return array{cardToken: string, referenceId: string, accessToken: string, deviceDataCollectionUrl: string}
+     */
+    public function setupAuthentication(array $params): array
+    {
+        $data = $this->send(FieldOrders::cardAuthenticationSetup(), $params, null);
 
         return [
-            'invoiceId' => (int) $data['invoice_id'],
-            'invoiceNumber' => (string) $data['invoice_number'],
-            'amount' => (int) $data['amount'],
-            'currency' => (string) $data['currency'],
-            'paidStatus' => (string) $data['paid_status'],
             'cardToken' => (string) $data['card_token'],
+            'referenceId' => (string) $data['reference_id'],
+            'accessToken' => (string) $data['access_token'],
+            'deviceDataCollectionUrl' => (string) $data['device_data_collection_url'],
         ];
+    }
+
+    /**
+     * Finish a charge the issuer paused for the payer
+     * (`POST /api/v2/integration/tokens/authentication/complete`). Pass the
+     * `cardToken`, `invoiceId` and `authenticationTransactionId` from the
+     * authentication answer of {@see charge()} once the payer is back. A failed
+     * authentication throws {@see PaylinkApiException} with status 422. The call
+     * carries no idempotency key and the SDK does not retry it.
+     *
+     * @param  array<string, mixed>  $params
+     * @return array{requiresAuthentication: false, invoiceId: int, invoiceNumber: string, amount: int, currency: string, paidStatus: string, cardToken: string}
+     */
+    public function completeAuthentication(array $params): array
+    {
+        return $this->toChargeResult($this->send(FieldOrders::cardAuthenticationComplete(), $params, null));
     }
 
     /**
@@ -112,5 +213,100 @@ final class Cards
             body: $body,
             idempotencyKey: $spec->idempotent ? $idempotencyKey : null,
         ));
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array{requiresAuthentication: false, invoiceId: int, invoiceNumber: string, amount: int, currency: string, paidStatus: string, cardToken: string}
+     */
+    private function toChargeResult(array $data): array
+    {
+        return [
+            'requiresAuthentication' => false,
+            'invoiceId' => (int) $data['invoice_id'],
+            'invoiceNumber' => (string) $data['invoice_number'],
+            'amount' => (int) $data['amount'],
+            'currency' => (string) $data['currency'],
+            'paidStatus' => (string) $data['paid_status'],
+            'cardToken' => (string) $data['card_token'],
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $answer
+     * @param  array<string, mixed>|null  $data
+     * @return array{requiresAuthentication: true, invoiceId: int, cardToken: string, stepUpUrl: string, accessToken: string, authenticationTransactionId: string, message: string|null}
+     */
+    private function toAuthenticationRequired(array $answer, ?array $data): array
+    {
+        if ($data === null) {
+            throw new PaylinkApiException('The authentication step came back without its details.', 202, null, $answer);
+        }
+
+        return [
+            'requiresAuthentication' => true,
+            'invoiceId' => (int) $data['invoice_id'],
+            'cardToken' => (string) $data['card_token'],
+            'stepUpUrl' => (string) $data['step_up_url'],
+            'accessToken' => (string) $data['access_token'],
+            'authenticationTransactionId' => (string) $data['authentication_transaction_id'],
+            'message' => isset($answer['message']) && is_string($answer['message']) ? $answer['message'] : null,
+        ];
+    }
+
+    /** A value GetPayIn reads as not sent: nothing, or text that is empty once trimmed. */
+    private function isBlank(mixed $value): bool
+    {
+        return $value === null || (is_string($value) && ServerTrim::trim($value) === '');
+    }
+
+    /**
+     * Refuse a charge GetPayIn would answer with a 422, naming the SDK field
+     * that is wrong: the price, product and currency a charge needs without
+     * `items` and refuses with them, the two 3-D Secure fields that go together,
+     * and a security code that is not 3 or 4 digits (the message never repeats the
+     * code).
+     *
+     * @param  array<string, mixed>  $params
+     *
+     * @throws PaylinkValidationException
+     */
+    private function assertChargeParams(array $params): void
+    {
+        if (($params['items'] ?? null) !== null) {
+            foreach (['price', 'product'] as $field) {
+                if (($params[$field] ?? null) !== null) {
+                    throw new PaylinkValidationException("Do not send `{$field}` together with `items`.", $field);
+                }
+            }
+        } else {
+            foreach (['currency', 'price', 'product'] as $field) {
+                if ($this->isBlank($params[$field] ?? null)) {
+                    throw new PaylinkValidationException("`{$field}` is required unless you pass `items`.", $field);
+                }
+            }
+        }
+
+        $noReturnUrl = $this->isBlank($params['authenticationReturnUrl'] ?? null);
+        $noReference = $this->isBlank($params['authenticationReferenceId'] ?? null);
+
+        if ($noReturnUrl !== $noReference) {
+            throw new PaylinkValidationException(
+                '`authenticationReturnUrl` and `authenticationReferenceId` go together. Call `cards->setupAuthentication` first for the reference id.',
+                $noReference ? 'authenticationReferenceId' : 'authenticationReturnUrl',
+            );
+        }
+
+        $challenge = $params['authenticationChallenge'] ?? null;
+
+        if ($challenge !== null && $challenge !== 'preference' && $challenge !== 'mandate') {
+            throw new PaylinkValidationException("`authenticationChallenge` must be 'preference' or 'mandate'.", 'authenticationChallenge');
+        }
+
+        $cvv = $params['cvv'] ?? null;
+
+        if (! $this->isBlank($cvv) && (! is_scalar($cvv) || preg_match('/^\d{3,4}\z/', ServerTrim::trim((string) $cvv)) !== 1)) {
+            throw new PaylinkValidationException('`cvv` must be 3 or 4 digits.', 'cvv');
+        }
     }
 }
