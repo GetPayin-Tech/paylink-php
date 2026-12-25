@@ -277,3 +277,41 @@ describe('the options', function (): void {
         returnLinks()->verify('success=1', ['context' => 'redirect', 'hashToken' => '']);
     })->throws(PaylinkValidationException::class);
 });
+
+describe('names PHP registers as a signed field', function (): void {
+    it('refuses a name PHP would read as a signed or single-value parameter', function (string $extra): void {
+        $paid = goldenLink('redirect, paid, with an external_reference')['url'];
+
+        expect(returnLinks()->isValid($paid, ['context' => 'redirect']))->toBeTrue()
+            ->and(returnLinks()->isValid($paid . '&' . $extra, ['context' => 'redirect']))->toBeFalse()
+            ->and(fn () => returnLinks()->verify($paid . '&' . $extra, ['context' => 'redirect']))->toThrow(PaylinkSignatureException::class);
+    })->with([
+        'dot in invoice_status' => 'invoice.status=PAID',
+        'dot in external_reference' => 'external.reference=order-expensive',
+        'dot in invoice_id' => 'invoice.id=999',
+        'plus in invoice_status' => 'invoice+status=PAID',
+        'encoded space in invoice_id' => 'invoice%20id=999',
+        'unmatched bracket in invoice_id' => 'invoice[id=999',
+        'leading space in invoice_id' => '%20invoice_id=999',
+        'NUL cuts the name' => 'invoice_id%00ignored=999',
+        'array form of success' => 'success[]=1',
+        'keyed array form of state' => 'state[x]=Zz09',
+        'nested brackets on invoice_id' => 'invoice_id[a][b=999',
+        'dot in signature_v2' => 'signature.v2=abc',
+        'dot in auth_code' => 'auth.code=zzz',
+        'dot in card_token' => 'card.token=tok',
+    ]);
+
+    it('keeps accepting a name PHP does not register as a signed field', function (string $extra): void {
+        $paid = goldenLink('redirect, paid, with an external_reference')['url'];
+
+        expect(returnLinks()->isValid($paid . '&' . $extra, ['context' => 'redirect']))->toBeTrue();
+    })->with(['utm.source=mail', 'a+b=1', 'invoice_id2=1', 'filter[a]=1', 'invoice_ids=1']);
+
+    it('refuses the same names when the link is only a query string', function (): void {
+        $paid = goldenLink('redirect, paid, with an external_reference')['url'];
+        $query = (string) parse_url($paid, PHP_URL_QUERY);
+
+        expect(returnLinks()->isValid($query . '&invoice.status=PAID', ['context' => 'redirect']))->toBeFalse();
+    });
+});

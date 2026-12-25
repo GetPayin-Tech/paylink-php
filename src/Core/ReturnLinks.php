@@ -363,18 +363,31 @@ final class ReturnLinks
     }
 
     /**
-     * Read a string link: decode the `name=value` pairs of its query the way a
-     * browser reads a query string, splitting on every `arg_separator.input`
-     * character. The values are not read with `parse_str`: it rewrites dots and
-     * brackets in names, and could turn a repeated name into an array. What PHP
-     * makes of the same query is checked separately, see
-     * {@see assertPhpReadsTheSame()}.
+     * Read a string link: drop a `#fragment`, take what follows the first `?` (or
+     * the whole string when it has none) and decode the `name=value` pairs the way
+     * a browser reads a query string. The values are not read with `parse_str`:
+     * it rewrites dots and brackets in names, and could turn a repeated name into
+     * an array.
+     *
+     * PHP does that to every query string it receives, so `invoice.status`,
+     * `invoice+status` and `invoice[id` reach `$_GET` and a framework's
+     * `query()` as `invoice_status` and `invoice_id`, while this method reads
+     * the name as sent. A link is refused when a name PHP registers as a
+     * parameter the verifier reads differs from the name as sent: what the
+     * signature verified and what the application reads would be two different
+     * values. Two different names that register to one parameter are refused
+     * for the same reason.
      *
      * @return array<int, array{0: string, 1: string}>
+     *
+     * @throws PaylinkSignatureException
      */
     private function pairsFromString(string $link): array
     {
-        $pairs = [];
+        $withoutFragment = explode('#', $link, 2)[0];
+        $query = str_contains($withoutFragment, '?')
+            ? substr($withoutFragment, (int) strpos($withoutFragment, '?') + 1)
+            : $withoutFragment;
 
         $pairs = [];
 
@@ -384,10 +397,32 @@ final class ReturnLinks
             }
 
             [$name, $value] = array_pad(explode('=', $segment, 2), 2, '');
-            $pairs[] = [urldecode($name), urldecode($value)];
+            $name = urldecode($name);
+            $registered = $this->registeredName($name);
+
+            if ($registered !== $name && in_array($registered, self::SINGLE_VALUE_PARAMETERS, true)) {
+                $this->refuse("Return link has a name PHP reads as the \"{$registered}\" parameter.");
+            }
+
+            $pairs[] = [$name, urldecode($value)];
         }
 
         return $pairs;
+    }
+
+    /**
+     * The top-level name PHP registers for a query name: the one a framework's
+     * `query()` and `$_GET` hold it under. PHP's own parser answers, so the rules
+     * (dots, spaces and an unmatched `[` become `_`, leading spaces go, a NUL cuts
+     * the name, and brackets, nested or not, make it an array under the part before
+     * the first `[`) are never a copy that can drift. Null when PHP drops the name.
+     */
+    private function registeredName(string $name): ?string
+    {
+        parse_str(urlencode($name) . '=', $registered);
+        $key = array_key_first($registered);
+
+        return $key === null ? null : (string) $key;
     }
 
     /**
