@@ -7,6 +7,7 @@ namespace GetPayin\Paylink\Core;
 use GetPayin\Paylink\Core\Concerns\LogsAction;
 use GetPayin\Paylink\Core\Exceptions\PaylinkException;
 use GetPayin\Paylink\Core\Exceptions\PaylinkSignatureException;
+use GetPayin\Paylink\Core\Exceptions\PaylinkValidationException;
 use GetPayin\Paylink\Core\Internal\CoreFields;
 use GetPayin\Paylink\Core\Webhook\WebhookEvent;
 use JsonException;
@@ -95,7 +96,8 @@ final class Webhooks
      * Verify an inbound webhook and return the parsed event. Accepts the decoded
      * array or the raw JSON string. Pass `$hashToken` to verify a webhook for a
      * different integration than the client's. Throws
-     * {@see PaylinkSignatureException} if the signature is missing or wrong.
+     * {@see PaylinkSignatureException} if the signature is missing or wrong, and
+     * {@see PaylinkValidationException} when `$hashToken` is given but empty.
      *
      * When the payload carries `signature_v2` it must verify, and a mismatch is
      * never retried against version 1. Only a payload with no `signature_v2` is
@@ -113,6 +115,10 @@ final class Webhooks
      */
     public function verify(array | string $payload, ?string $hashToken = null, bool $requireSignatureV2 = false): WebhookEvent
     {
+        if ($hashToken === '') {
+            throw new PaylinkValidationException('`hashToken` must be a non-empty string.', 'hashToken');
+        }
+
         $parsed = $this->parse($payload);
         $hashToken ??= $this->config->hashToken();
         $providedV2 = $parsed['signature_v2'] ?? null;

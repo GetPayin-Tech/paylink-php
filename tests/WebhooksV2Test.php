@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use GetPayin\Paylink\Core\Exceptions\PaylinkSignatureException;
+use GetPayin\Paylink\Core\Exceptions\PaylinkValidationException;
 use GetPayin\Paylink\Core\Signature;
 use GetPayin\Paylink\Core\SignatureContext;
 use GetPayin\Paylink\Core\Webhook\WebhookEventType;
@@ -230,4 +231,12 @@ it('lists exactly the events GetPayIn can send', function (): void {
     $cases = array_map(static fn (WebhookEventType $case): string => $case->value, WebhookEventType::cases());
 
     expect($cases)->toEqualCanonicalizing(goldenV2()['webhookEvents']);
+});
+
+it('refuses an empty hashToken override instead of signing with an empty key', function (): void {
+    $payload = serverWebhook('invoice.paid with an external_reference');
+
+    expect(fn () => webhooksFor()->verify($payload, ''))->toThrow(PaylinkValidationException::class)
+        ->and(fn () => webhooksFor()->isValid($payload, ''))->toThrow(PaylinkValidationException::class)
+        ->and(webhooksFor()->isValid($payload, WEBHOOK_HASH))->toBeTrue();
 });
