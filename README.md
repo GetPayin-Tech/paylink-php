@@ -471,6 +471,8 @@ If you do not want the `state` check, leave `expectedState` out of the options. 
 
 Laravel's default middleware changes the array you pass: `TrimStrings` trims every value and `ConvertEmptyStringsToNull` turns an empty one into `null`. A `null` in a signed parameter is read as an empty string, the way GetPayIn signs an empty value, so a link with an empty `message` still verifies. The values GetPayIn puts on a link have no white space at either end, so trimming leaves them as they are.
 
+The array form and the returned values are what keep the check independent of how PHP is served. The guidance above was checked with php-fpm behind nginx, PHP's built-in server and FrankenPHP.
+
 A payer controls their own browser, so treat the webhook as the record of the payment and the return link as what to show them.
 
 ## Error handling
