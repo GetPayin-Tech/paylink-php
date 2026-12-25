@@ -8,6 +8,14 @@ namespace GetPayin\Paylink\Core\Webhook;
  * A verified webhook event with camelCase fields; `raw` holds the full decoded
  * payload. Compare `event` against {@see WebhookEventType} to branch by type.
  *
+ * `signatureVersion` says which signature vouched for it. At version 2 every
+ * field the signature covers is authenticated, `event` included. At version 1
+ * only `success`, `invoiceId` and `invoiceStatus` are: `event` is null because
+ * version 1 does not cover the event name (the name the payload claims is in
+ * `unverifiedEvent`), `message` is null because the SDK trusts more fields
+ * under version 2, which binds each value to its field (the text the payload
+ * claims is in `unverifiedMessage`), and the fields after it stay on `raw` only.
+ *
  * The card properties are filled only on `card_token.created`, and only once the
  * card was actually vaulted: a `card_token.failed` event carries the tokenisation
  * and nothing else. They sit after `raw` so that positional construction of an
@@ -19,7 +27,7 @@ final class WebhookEvent
      * @param  array<string, mixed>  $raw
      */
     public function __construct(
-        public readonly string $event,
+        public readonly ?string $event,
         public readonly ?string $eventTriggeredAt,
         public readonly ?string $timezone,
         public readonly bool $success,
@@ -37,11 +45,18 @@ final class WebhookEvent
         public readonly ?string $cardLast4 = null,
         public readonly ?string $cardExpMonth = null,
         public readonly ?string $cardExpYear = null,
+        public readonly int $signatureVersion = 2,
+        public readonly ?string $unverifiedEvent = null,
+        public readonly ?string $unverifiedMessage = null,
     ) {}
 
-    /** Resolve the raw event string to a {@see WebhookEventType}, or null if unknown. */
+    /**
+     * Resolve the verified event string to a {@see WebhookEventType}, or null if
+     * it is unknown, or if only a version 1 signature vouched for the payload
+     * (the name is not authenticated then).
+     */
     public function type(): ?WebhookEventType
     {
-        return WebhookEventType::tryFrom($this->event);
+        return $this->event === null ? null : WebhookEventType::tryFrom($this->event);
     }
 }

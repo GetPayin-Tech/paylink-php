@@ -71,13 +71,27 @@ function cardTokenWebhook(string $hashToken): array
 }
 
 it('verifies a valid webhook and maps camelCase fields', function (): void {
-    $event = makeClient(new FakeTransport)->webhooks->verify(paidWebhook('secret'));
+    $event = makeClient(new FakeTransport, 'test_hash_token_abc123')->webhooks->verify(serverWebhook('invoice.paid, message null'));
 
-    expect($event->event)->toBe('invoice.paid')
-        ->and($event->invoiceId)->toBe(123)
+    expect($event->signatureVersion)->toBe(2)
+        ->and($event->event)->toBe('invoice.paid')
+        ->and($event->invoiceId)->toBe(4512)
         ->and($event->success)->toBeTrue()
         ->and($event->message)->toBeNull()
         ->and($event->type())->toBe(WebhookEventType::InvoicePaid);
+});
+
+it('vouches only for success, invoice id and status under version 1', function (): void {
+    $event = makeClient(new FakeTransport)->webhooks->verify(paidWebhook('secret'));
+
+    expect($event->signatureVersion)->toBe(1)
+        ->and($event->event)->toBeNull()
+        ->and($event->unverifiedEvent)->toBe('invoice.paid')
+        ->and($event->invoiceId)->toBe(123)
+        ->and($event->invoiceStatus)->toBe('PAID')
+        ->and($event->success)->toBeTrue()
+        ->and($event->message)->toBeNull()
+        ->and($event->type())->toBeNull();
 });
 
 it('accepts the raw JSON string body', function (): void {
@@ -109,7 +123,8 @@ it('honours a per-call hash token override', function (): void {
 });
 
 it('verifies a card_token.created webhook and exposes the saved card', function (): void {
-    $event = makeClient(new FakeTransport)->webhooks->verify(cardTokenWebhook('secret'));
+    $payload = serverWebhook('card_token.created');
+    $event = makeClient(new FakeTransport, 'test_hash_token_abc123')->webhooks->verify($payload);
 
     expect($event->type())->toBe(WebhookEventType::CardTokenCreated)
         ->and($event->tokenizationId)->toBe('TKZ-4f21')
@@ -119,6 +134,15 @@ it('verifies a card_token.created webhook and exposes the saved card', function 
         ->and($event->cardExpMonth)->toBe('12')
         ->and($event->cardExpYear)->toBe('2029')
         ->and($event->externalReference)->toBe('cust-42');
+});
+
+it('leaves the saved card on raw when only version 1 vouched for the payload', function (): void {
+    $event = makeClient(new FakeTransport)->webhooks->verify(cardTokenWebhook('secret'));
+
+    expect($event->signatureVersion)->toBe(1)
+        ->and($event->cardToken)->toBeNull()
+        ->and($event->externalReference)->toBeNull()
+        ->and($event->raw['card_token'])->toBe('CRD-9a07');
 });
 
 it('rejects a card_token webhook whose card was tampered with', function (): void {
@@ -140,7 +164,9 @@ it('verifies a card_token.failed webhook, which carries no card at all', functio
     );
     $payload['signature'] = Signature::build($values, 'secret');
 
-    $event = makeClient(new FakeTransport)->webhooks->verify($payload);
+    expect(makeClient(new FakeTransport)->webhooks->isValid($payload))->toBeTrue();
+
+    $event = makeClient(new FakeTransport, 'test_hash_token_abc123')->webhooks->verify(serverWebhook('card_token.failed'));
 
     expect($event->type())->toBe(WebhookEventType::CardTokenFailed)
         ->and($event->tokenizationId)->toBe('TKZ-4f22')
