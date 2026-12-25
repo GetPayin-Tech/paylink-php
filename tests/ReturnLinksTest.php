@@ -516,7 +516,35 @@ describe('text before the first question mark', function (): void {
 
         expect(validInSubprocess('https://shop.example/return?' . $query, '&;'))->toBe('1')
             ->and(validInSubprocess('a;b?' . $query, '&;'))->toBe('0')
-            ->and(validInSubprocess('a;b?' . $query, '&'))->toBe('1');
+            ->and(validInSubprocess('https://shop.example/a;b?' . $query, '&'))->toBe('1');
+    });
+
+    it('refuses text before the first ? that is not an address', function (string $prefix): void {
+        $query = (string) parse_url(goldenLink('redirect, paid, with an external_reference')['url'], PHP_URL_QUERY);
+        $options = ['context' => 'redirect'];
+
+        expect(returnLinks()->isValid($prefix . '?' . $query, $options))->toBeFalse();
+    })->with([
+        'a word' => 'junk',
+        'a relative path' => 'return/page',
+        'a scheme without slashes' => 'https:shop.example',
+        'a leading space' => ' https://shop.example/r',
+    ]);
+
+    it('accepts an absolute address or a path before the first ?', function (string $prefix): void {
+        $query = (string) parse_url(goldenLink('redirect, paid, with an external_reference')['url'], PHP_URL_QUERY);
+
+        expect(returnLinks()->isValid($prefix . '?' . $query, ['context' => 'redirect']))->toBeTrue();
+    })->with([
+        'https' => 'https://shop.example/return',
+        'an app scheme' => 'myapp://return',
+        'a path' => '/return',
+    ]);
+
+    it('refuses a raw ? after the first one', function (): void {
+        $query = (string) parse_url(goldenLink('redirect, paid, with an external_reference')['url'], PHP_URL_QUERY);
+
+        expect(returnLinks()->isValid('https://shop.example/r?' . $query . '&z=a?b', ['context' => 'redirect']))->toBeFalse();
     });
 });
 

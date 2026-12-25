@@ -434,7 +434,10 @@ final class ReturnLinks
      * could only start a fragment, which the `redirectionUrl` must not carry. A link is also
      * refused when the text before its first `?` holds `=` or an
      * `arg_separator.input` character: PHP reads that text as parameters, and it
-     * is not part of the query this class would verify.
+     * is not part of the query this class would verify. The text before the first
+     * `?` must be an address: it has to start with `scheme://` or with `/`, or
+     * the link is refused. A second `?` in the query is refused too, because the
+     * server percent-encodes every value, so a raw one is never genuine.
      *
      * @throws PaylinkSignatureException
      */
@@ -454,7 +457,17 @@ final class ReturnLinks
             $this->refuse('Return link has parameters before its "?".');
         }
 
-        return substr($link, $mark + 1);
+        if (preg_match('#^(?:[A-Za-z][A-Za-z0-9+.\-]*://|/)#', $link) !== 1) {
+            $this->refuse('Return link has text before its "?" that is not an address.');
+        }
+
+        $query = substr($link, $mark + 1);
+
+        if (str_contains($query, '?')) {
+            $this->refuse('Return link has a "?" inside its query.');
+        }
+
+        return $query;
     }
 
     /**
