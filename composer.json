@@ -36,7 +36,7 @@
         "phpstan/phpstan": "^2.2"
     },
     "suggest": {
-        "illuminate/support": "Enables the Laravel integration — the auto-discovered service provider, the Paylink facade, and the LaravelHttpTransport (present in any Laravel app)."
+        "illuminate/support": "Enables the Laravel integration: the auto-discovered service provider, the Paylink facade, and the LaravelHttpTransport (present in any Laravel app)."
     },
     "extra": {
         "laravel": {
