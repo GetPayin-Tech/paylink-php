@@ -61,7 +61,7 @@ final class LaravelHttpTransport implements Transport
             $carried = $this->carriedResponse($error);
 
             if ($carried !== null) {
-                return $this->toResponse($carried);
+                return $carried;
             }
 
             if (! $this->isTransferFailure($error)) {
@@ -88,18 +88,35 @@ final class LaravelHttpTransport implements Transport
     }
 
     /**
-     * The response held by a Laravel RequestException, or null when the error is
-     * another type or holds none.
+     * The HTTP response an exception carries, or null when it carries none that
+     * counts. Laravel's RequestException holds a Laravel response. A Guzzle
+     * exception holds a PSR-7 response and counts only at status 400 or above: a
+     * redirect loop or any other exception with a lower status is a failure to
+     * get a result, so it stays a connection error.
      */
-    private function carriedResponse(Throwable $error): ?object
+    private function carriedResponse(Throwable $error): ?Response
     {
-        if (! is_a($error, 'Illuminate\\Http\\Client\\RequestException')) {
+        if (is_a($error, 'Illuminate\\Http\\Client\\RequestException')) {
+            $response = $error->response ?? null;
+
+            return is_object($response) ? $this->toResponse($response) : null;
+        }
+
+        if (! is_a($error, 'GuzzleHttp\\Exception\\RequestException') || ! $error->hasResponse()) {
             return null;
         }
 
-        $response = $error->response ?? null;
+        $response = $error->getResponse();
 
-        return is_object($response) ? $response : null;
+        if ($response === null || $response->getStatusCode() < 400) {
+            return null;
+        }
+
+        return new Response(
+            $response->getStatusCode(),
+            (string) $response->getBody(),
+            $this->normalizeHeaders($response->getHeaders()),
+        );
     }
 
     /**

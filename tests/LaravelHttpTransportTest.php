@@ -80,6 +80,23 @@ describe('the Laravel HTTP transport', function (): void {
             ->and($response->header('retry-after'))->toBe('3');
     });
 
+    it('returns the response a Guzzle exception carries at status 400 or above', function (int $status): void {
+        Http::$throw = new GuzzleRequestException('error', null, new Psr7Response($status, '{"message":"no"}', ['Retry-After' => ['7']]));
+
+        $response = (new LaravelHttpTransport)->send('GET', 'https://api.test/x', [], null, 1000);
+
+        expect($response->status)->toBe($status)
+            ->and($response->body)->toBe('{"message":"no"}')
+            ->and($response->header('retry-after'))->toBe('7');
+    })->with([404, 422, 503]);
+
+    it('keeps a Guzzle exception whose response is below status 400 a connection error', function (): void {
+        Http::$throw = new GuzzleRequestException('too many redirects', null, new Psr7Response(302));
+
+        expect(fn () => (new LaravelHttpTransport)->send('GET', 'https://api.test/x', [], null, 1000))
+            ->toThrow(PaylinkConnectionException::class);
+    });
+
     it('lets an unrelated exception through unchanged', function (): void {
         Http::$throw = new LogicException('boom');
 

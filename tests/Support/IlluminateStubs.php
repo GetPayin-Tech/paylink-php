@@ -13,7 +13,51 @@ namespace GuzzleHttp\Exception {
 
     class TransferException extends RuntimeException {}
 
-    class RequestException extends TransferException {}
+    class RequestException extends TransferException
+    {
+        public function __construct(string $message = '', mixed $request = null, private ?object $response = null)
+        {
+            parent::__construct($message);
+        }
+
+        public function hasResponse(): bool
+        {
+            return $this->response !== null;
+        }
+
+        public function getResponse(): ?object
+        {
+            return $this->response;
+        }
+    }
+}
+
+namespace GuzzleHttp\Psr7 {
+    class Response
+    {
+        /**
+         * @param  array<string, array<int, string>>  $headers
+         */
+        public function __construct(private int $status = 200, private string $body = '', private array $headers = []) {}
+
+        public function getStatusCode(): int
+        {
+            return $this->status;
+        }
+
+        public function getBody(): string
+        {
+            return $this->body;
+        }
+
+        /**
+         * @return array<string, array<int, string>>
+         */
+        public function getHeaders(): array
+        {
+            return $this->headers;
+        }
+    }
 }
 
 namespace Illuminate\Http\Client {
