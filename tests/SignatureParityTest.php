@@ -8,10 +8,10 @@ use GetPayin\Paylink\Core\Signature;
 use GetPayin\Paylink\Tests\Support\FakeTransport;
 
 /*
- * These vectors are generated from the PayLink server's own signing primitive
- * (test/fixtures/generate-golden.php) and are the SAME file the JS SDK verifies
- * against, so a passing run proves byte-for-byte parity across server, JS, and
- * PHP.
+ * These version 1 vectors are the SAME file the JS SDK verifies against, so a
+ * passing run proves byte-for-byte parity across server, JS, and PHP. The
+ * version 2 vectors, computed by GetPayIn's own code, are in
+ * golden-signatures-v2.json.
  */
 
 it('reproduces the server signature from the ordered values', function (array $case): void {
@@ -27,7 +27,6 @@ it('signs endpoint input identically to the server', function (array $case): voi
         'PAYMENT_REVERSE_AUTHORIZATION' => FieldOrders::paymentReverseAuthorization(),
         'PAYMENT_CHECK_STATUS' => FieldOrders::paymentCheckStatus(),
         'VCC_CHARGE' => FieldOrders::vccCharge(),
-        'CARD_TOKENIZE' => FieldOrders::cardTokenize(),
         'CARD_CHARGE' => FieldOrders::cardCharge(),
         'CARD_REVOKE' => FieldOrders::cardRevoke(),
         'RECURRING_CREATE' => FieldOrders::recurringCreate(),
@@ -40,7 +39,7 @@ it('signs endpoint input identically to the server', function (array $case): voi
 })->with(goldenCasesFor([
     'INVOICE_CREATE', 'PAYMENT_VOID', 'PAYMENT_REFUND', 'PAYMENT_SETTLE',
     'PAYMENT_REVERSE_AUTHORIZATION', 'PAYMENT_CHECK_STATUS', 'VCC_CHARGE',
-    'CARD_TOKENIZE', 'CARD_CHARGE', 'CARD_REVOKE', 'RECURRING_CREATE',
+    'CARD_CHARGE', 'CARD_REVOKE', 'RECURRING_CREATE',
 ]));
 
 it('signs a recurring mandate action from the uid alone', function (array $case): void {

@@ -13,7 +13,7 @@ use GetPayin\Paylink\Core\Internal\SignRequest;
 use GetPayin\Paylink\Core\PaylinkClient;
 
 /**
- * The `cards` resource: vault a card as a reusable token, charge a stored token,
+ * The `cards` resource: open a hosted card tokenization, charge a stored token,
  * and revoke it. Reached via {@see PaylinkClient::$cards}.
  */
 final class Cards
@@ -24,25 +24,42 @@ final class Cards
     ) {}
 
     /**
-     * Vault a card and return a reusable token (`POST /api/v2/integration/tokens/card`).
+     * Open a hosted card tokenization and return the address to send the payer to
+     * (`POST /api/v2/integration/tokens/init`).
+     *
+     * No card data is sent to this call: the payer enters the card on GetPayIn's
+     * checkout, which keeps your server out of card-data scope. The card is
+     * authorized for one unit of currency to prove it is live and released at
+     * once. You receive the reusable card token on the signed
+     * `card_token.created` webhook (or `card_token.failed` when it could not be
+     * stored), and charge it later with {@see charge()}.
+     *
+     * `currency` is the currency of the hold, in any case (it is sent upper-case).
+     * Pass `externalReference` to make a retry safe: the same reference returns
+     * the run already opened, or the card it produced. The call carries no
+     * `Idempotency-Key`, so the SDK does not retry it on its own. Refused with 403
+     * when card saving is not enabled for the account.
+     *
+     * Take the card from the webhook. The same token also arrives on the return
+     * link so you can show the result at once, but that copy is not signed: never
+     * save a card from it alone. `verificationAmount` is in minor units.
      *
      * @param  array<string, mixed>  $params
-     * @return array{token: string, card: array{brand: string|null, last4: string|null, expMonth: int|null, expYear: int|null}, status: string}
+     * @return array{tokenizationId: string, tokenizationUrl: string, verificationAmount: int, verificationCurrency: string, externalReference: string|null, status: string, cardToken: string|null, expiresAt: string}
      */
-    public function tokenize(array $params, ?string $idempotencyKey = null): array
+    public function createTokenization(array $params): array
     {
-        $data = $this->send(FieldOrders::cardTokenize(), $params, $idempotencyKey);
-        $card = isset($data['card']) && is_array($data['card']) ? $data['card'] : [];
+        $data = $this->send(FieldOrders::tokenizationCreate(), $params, null);
 
         return [
-            'token' => (string) $data['token'],
-            'card' => [
-                'brand' => isset($card['brand']) ? (string) $card['brand'] : null,
-                'last4' => isset($card['last4']) ? (string) $card['last4'] : null,
-                'expMonth' => isset($card['exp_month']) ? (int) $card['exp_month'] : null,
-                'expYear' => isset($card['exp_year']) ? (int) $card['exp_year'] : null,
-            ],
+            'tokenizationId' => (string) $data['tokenization_id'],
+            'tokenizationUrl' => (string) $data['tokenization_url'],
+            'verificationAmount' => (int) $data['verification_amount'],
+            'verificationCurrency' => (string) $data['verification_currency'],
+            'externalReference' => isset($data['external_reference']) ? (string) $data['external_reference'] : null,
             'status' => (string) $data['status'],
+            'cardToken' => isset($data['card_token']) ? (string) $data['card_token'] : null,
+            'expiresAt' => (string) $data['expires_at'],
         ];
     }
 

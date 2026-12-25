@@ -61,7 +61,7 @@ final class SignRequest
         }
 
         foreach ($spec->fields as $field) {
-            $append($input[$field->sdk] ?? null, $field->wire, $field->signed);
+            $append($input[$field->sdk] ?? null, $field->wire, $field->signed, $field->uppercase);
         }
 
         if ($spec->countryStateBlock) {

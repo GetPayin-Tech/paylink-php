@@ -109,22 +109,25 @@ final class FieldOrders
         ], countryStateBlock: true);
     }
 
-    public static function cardTokenize(): EndpointSpec
+    /**
+     * Opens a hosted card tokenization. No card data is sent: the payer enters
+     * the card on GetPayIn's checkout. Every field is signed, in the documented
+     * order. The API upper-cases `currency` before it checks the signature, so
+     * the SDK does too.
+     */
+    public static function tokenizationCreate(): EndpointSpec
     {
-        return new EndpointSpec('POST', '/api/v2/integration/tokens/card', 'integration.v2.tokens.card', [
+        return new EndpointSpec('POST', '/api/v2/integration/tokens/init', 'integration.v2.tokens.init', [
             new FieldSpec('firstName', 'first_name'),
             new FieldSpec('lastName', 'last_name'),
             new FieldSpec('email', 'email'),
             new FieldSpec('customerReference', 'customer_reference'),
             new FieldSpec('externalReference', 'external_reference'),
-            new FieldSpec('cardNumber', 'card_number'),
-            new FieldSpec('cardExpiryMonth', 'card_expiry_month'),
-            new FieldSpec('cardExpiryYear', 'card_expiry_year'),
-            new FieldSpec('cardCvv', 'card_cvv'),
-            new FieldSpec('country', 'country'),
-            new FieldSpec('address', 'address'),
-            new FieldSpec('city', 'city'),
-        ], countryStateBlock: true);
+            new FieldSpec('orderTitle', 'order_title'),
+            new FieldSpec('currency', 'currency', uppercase: true),
+            new FieldSpec('redirectionUrl', 'redirection_url'),
+            new FieldSpec('webhookUrl', 'webhook_url'),
+        ]);
     }
 
     public static function cardCharge(): EndpointSpec

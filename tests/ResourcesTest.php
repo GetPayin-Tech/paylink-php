@@ -2,8 +2,10 @@
 
 declare(strict_types=1);
 
+use GetPayin\Paylink\Core\Exceptions\PaylinkApiException;
 use GetPayin\Paylink\Core\Http\Response;
 use GetPayin\Paylink\Core\PaylinkClient;
+use GetPayin\Paylink\Core\Resources\Cards;
 use GetPayin\Paylink\Core\Signature;
 use GetPayin\Paylink\Core\SignatureContext;
 use GetPayin\Paylink\Tests\Support\FakeTransport;
@@ -98,21 +100,52 @@ it('maps a partial refund and forwards the idempotency key', function (): void {
     ])->and($transport->lastRequest()['headers']['Idempotency-Key'] ?? null)->toBe('refund-key-1');
 });
 
-it('tokenizes a card and maps the nested card object to camelCase', function (): void {
+it('opens a hosted tokenization on tokens/init with both signatures and maps the result', function (): void {
     [$client, $transport] = clientReturning([
-        'token' => 'tok_1',
-        'card' => ['brand' => 'visa', 'last4' => '1111', 'exp_month' => 12, 'exp_year' => 2030],
-        'status' => 'active',
+        'tokenization_id' => 'tz_1', 'tokenization_url' => 'https://pay.test/c?x=1', 'verification_amount' => 100,
+        'verification_currency' => 'EGP', 'external_reference' => 'tok-ref-1', 'status' => 'pending',
+        'card_token' => null, 'expires_at' => '2026-12-25T12:00:00+00:00',
     ]);
 
-    $result = $client->cards->tokenize([
-        'firstName' => 'A', 'lastName' => 'B', 'cardNumber' => '4111111111111111',
-        'cardExpiryMonth' => '12', 'cardExpiryYear' => '2030', 'country' => 'EG', 'address' => 'a', 'city' => 'c',
+    $result = $client->cards->createTokenization(['firstName' => 'A', 'lastName' => 'B', 'externalReference' => 'tok-ref-1', 'currency' => 'egp']);
+    $body = $transport->lastBody();
+
+    expect($transport->lastRequest()['url'])->toBe('https://api.test/api/v2/integration/tokens/init')
+        ->and($body['currency'])->toBe('EGP')
+        ->and($body)->toHaveKeys(['signature', 'signature_v2'])
+        ->and($body)->not->toHaveKey('card_number')
+        ->and($transport->lastRequest()['headers'])->not->toHaveKey('Idempotency-Key')
+        ->and($result)->toBe([
+            'tokenizationId' => 'tz_1', 'tokenizationUrl' => 'https://pay.test/c?x=1', 'verificationAmount' => 100,
+            'verificationCurrency' => 'EGP', 'externalReference' => 'tok-ref-1', 'status' => 'pending',
+            'cardToken' => null, 'expiresAt' => '2026-12-25T12:00:00+00:00',
+        ]);
+});
+
+it('returns the card of a tokenization that already finished', function (): void {
+    [$client] = clientReturning([
+        'tokenization_id' => 'tz_1', 'tokenization_url' => 'https://pay.test/c?x=1', 'verification_amount' => 100,
+        'verification_currency' => 'EGP', 'external_reference' => null, 'status' => 'completed',
+        'card_token' => 'CRD-9a07', 'expires_at' => '2026-12-25T12:00:00+00:00',
     ]);
 
-    expect($transport->lastRequest()['url'])->toBe('https://api.test/api/v2/integration/tokens/card')
-        ->and($result['token'])->toBe('tok_1')
-        ->and($result['card'])->toBe(['brand' => 'visa', 'last4' => '1111', 'expMonth' => 12, 'expYear' => 2030]);
+    $result = $client->cards->createTokenization(['firstName' => 'A', 'lastName' => 'B']);
+
+    expect($result['status'])->toBe('completed')
+        ->and($result['cardToken'])->toBe('CRD-9a07')
+        ->and($result['externalReference'])->toBeNull();
+});
+
+it('no longer has a card tokenize method that posts card data', function (): void {
+    expect(method_exists(Cards::class, 'tokenize'))->toBeFalse();
+});
+
+it('never retries a tokenization, which carries no idempotency key', function (): void {
+    $transport = new FakeTransport(FakeTransport::fail(503, ['success' => false, 'message' => 'down']));
+    $client = makeClient($transport, HASH);
+
+    expect(fn () => $client->cards->createTokenization(['firstName' => 'A', 'lastName' => 'B']))->toThrow(PaylinkApiException::class)
+        ->and($transport->requests)->toHaveCount(1);
 });
 
 it('charges a stored token, signing card_token first', function (): void {
