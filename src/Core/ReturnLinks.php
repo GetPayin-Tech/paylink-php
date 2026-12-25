@@ -424,14 +424,27 @@ final class ReturnLinks
     /**
      * The query string of a link: drop a `#fragment`, then take what follows the
      * first `?` (or the whole string when it has none).
+     *
+     * A link is refused when the text before its first `?` holds `=` or an
+     * `arg_separator.input` character: PHP reads that text as parameters, and it
+     * is not part of the query this class would verify.
+     *
+     * @throws PaylinkSignatureException
      */
     private function queryOf(string $link): string
     {
         $withoutFragment = explode('#', $link, 2)[0];
+        $mark = strpos($withoutFragment, '?');
 
-        return str_contains($withoutFragment, '?')
-            ? substr($withoutFragment, (int) strpos($withoutFragment, '?') + 1)
-            : $withoutFragment;
+        if ($mark === false) {
+            return $withoutFragment;
+        }
+
+        if (preg_match('/[=' . preg_quote($this->argSeparators(), '/') . ']/', substr($withoutFragment, 0, $mark)) === 1) {
+            $this->refuse('Return link has parameters before its "?".');
+        }
+
+        return substr($withoutFragment, $mark + 1);
     }
 
     /**

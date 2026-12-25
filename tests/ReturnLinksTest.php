@@ -412,6 +412,34 @@ describe('query strings split on every configured separator', function (): void 
 });
 
 /**
+ * PHP reads the text before a link's first `?` as parameters too when it holds
+ * `=` or a separator, so a pair hidden there is read by the application and
+ * never seen by a check that starts at the `?`.
+ */
+describe('text before the first question mark', function (): void {
+    it('refuses a link whose text before its first ? PHP would read as parameters', function (string $prefix): void {
+        $query = (string) parse_url(goldenLink('redirect, paid, with an external_reference')['url'], PHP_URL_QUERY);
+        $options = ['context' => 'redirect'];
+
+        expect(returnLinks()->isValid('https://shop.example/return?' . $query, $options))->toBeTrue()
+            ->and(returnLinks()->isValid($prefix . '?' . $query, $options))->toBeFalse();
+    })->with([
+        'a pair' => 'invoice_status=PAID',
+        'a pair and an open value' => 'invoice_status=PAID&z=',
+        'a bare value' => 'z=',
+        'a separator' => 'a&b',
+    ]);
+
+    it('refuses a separator configured for PHP before the first ?', function (): void {
+        $query = (string) parse_url(goldenLink('redirect, paid, with an external_reference')['url'], PHP_URL_QUERY);
+
+        expect(validInSubprocess('https://shop.example/return?' . $query, '&;'))->toBe('1')
+            ->and(validInSubprocess('a;b?' . $query, '&;'))->toBe('0')
+            ->and(validInSubprocess('a;b?' . $query, '&'))->toBe('1');
+    });
+});
+
+/**
  * PHP stops registering parameters after `max_input_vars`, so a signed or read
  * parameter that comes after that many others never reaches the application,
  * while the link still carries it. The setting cannot change at runtime, so the
