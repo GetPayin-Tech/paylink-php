@@ -391,7 +391,7 @@ final class ReturnLinks
 
         $pairs = [];
 
-        foreach (explode('&', $query) as $segment) {
+        foreach (preg_split('/[' . preg_quote($this->argSeparators(), '/') . ']/', $query) ?: [] as $segment) {
             if ($segment === '') {
                 continue;
             }
@@ -450,6 +450,17 @@ final class ReturnLinks
         $key = array_key_first($registered);
 
         return $key === null ? null : (string) $key;
+    }
+
+    /**
+     * Every character PHP splits a query string on: `arg_separator.input`, which
+     * is `&` unless your PHP configuration sets more, such as `&;`.
+     */
+    private function argSeparators(): string
+    {
+        $separators = (string) ini_get('arg_separator.input');
+
+        return $separators === '' ? '&' : $separators;
     }
 
     /**

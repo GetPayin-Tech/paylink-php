@@ -359,3 +359,31 @@ describe('names nested deeper than PHP allows', function (): void {
         expect(returnLinks()->isValid($query . '&message' . str_repeat('[a]', 100) . '=x', ['context' => 'redirect']))->toBeFalse();
     });
 });
+
+/**
+ * PHP splits a query string on every character of `arg_separator.input`, so a
+ * server configured with `&;` reads `a=1;external_reference=X` as two
+ * parameters. The setting cannot change at runtime, so the check runs in a
+ * subprocess started with it.
+ */
+describe('query strings split on every configured separator', function (): void {
+    function validInSubprocess(string $link, string $separators): string
+    {
+        $command = escapeshellarg(PHP_BINARY)
+            . ' -d ' . escapeshellarg('arg_separator.input=' . $separators)
+            . ' ' . escapeshellarg(__DIR__ . '/Support/return-link-valid.php')
+            . ' ' . escapeshellarg($link);
+
+        return trim((string) shell_exec($command));
+    }
+
+    it('refuses a repeated signed parameter joined with a configured separator', function (): void {
+        $paid = goldenLink('redirect, paid, with an external_reference')['url'];
+
+        expect(validInSubprocess($paid, '&'))->toBe('1')
+            ->and(validInSubprocess($paid, '&;'))->toBe('1')
+            ->and(validInSubprocess($paid . '&a=1;external_reference=X', '&'))->toBe('1')
+            ->and(validInSubprocess($paid . '&a=1;external_reference=X', '&;'))->toBe('0')
+            ->and(validInSubprocess($paid . ';external_reference=X', '&;'))->toBe('0');
+    });
+});
