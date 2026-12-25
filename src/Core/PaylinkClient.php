@@ -26,8 +26,8 @@ use Psr\Log\LoggerInterface;
  * - `vcc` — server-to-server raw-card charges.
  * - `cards`: open hosted tokenization, charge, and revoke stored cards.
  * - `recurring` — create and manage recurring mandates.
- * - `products`: your saved products: manage them and read their sales statistics.
- * - `customers`: your saved customers: manage them and read their payment statistics.
+ * - `products`: manage your saved products and read their sales statistics.
+ * - `customers`: manage your saved customers and read their payment statistics.
  * - `webhooks` — verify inbound webhook signatures.
  * - `returnLinks`: verify the address a payer is sent back to after paying.
  *
