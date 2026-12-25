@@ -614,13 +614,13 @@ describe('pairs in any order', function (): void {
                 ->and(returnLinks()->isValid('https://shop.example/return?' . $link, $options))->toBeFalse();
         }
     })->with([
-        'external.reference' => 'external.reference=order-expensive',
-        'invoice.status' => 'invoice.status=PAID',
-        'invoice.id' => 'invoice.id=999',
-        'invoice+status' => 'invoice+status=PAID',
-        'invoice[id' => 'invoice[id=999',
-        'NUL cut' => 'invoice_id%00ignored=999',
-        'NUL with brackets' => 'invoice%5Bid%00' . '[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[=999',
+        'external.reference' => 'external.reference=r1',
+        'invoice.status' => 'invoice.status=FAILED',
+        'invoice.id' => 'invoice.id=2',
+        'invoice+status' => 'invoice+status=FAILED',
+        'invoice[id' => 'invoice[id=2',
+        'NUL cut' => 'invoice_id%00ignored=2',
+        'NUL with brackets' => 'invoice%5Bid%00' . '[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[=2',
         'deep nesting' => 'invoice_id' . '[a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a][a]' . '=x',
     ]);
 
