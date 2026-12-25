@@ -367,6 +367,10 @@ final class ReturnLinks
             $name = (string) $name;
 
             if ($value === null) {
+                if (in_array($name, self::SIGNED_PARAMETERS, true)) {
+                    $pairs[] = [$name, ''];
+                }
+
                 continue;
             }
 

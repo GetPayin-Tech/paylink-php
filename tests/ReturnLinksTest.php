@@ -412,6 +412,87 @@ describe('query strings split on every configured separator', function (): void 
 });
 
 /**
+ * Laravel's default middleware leaves the query array `TrimStrings` and
+ * `ConvertEmptyStringsToNull` shaped: every string value is trimmed and an empty
+ * one becomes `null`. GetPayIn signs an empty `message` as an empty string and
+ * sends it as `message=`, and no value it sends has white space at either end.
+ */
+describe('arrays shaped by Laravel middleware', function (): void {
+    /**
+     * @param  array<string, mixed>  $query
+     * @return array<string, mixed>
+     */
+    function afterMiddleware(array $query): array
+    {
+        return array_map(static function (mixed $value): mixed {
+            $trimmed = is_string($value) ? trim($value) : $value;
+
+            return $trimmed === '' ? null : $trimmed;
+        }, $query);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    function emptyMessageQuery(): array
+    {
+        $fields = ['success' => '0', 'invoice_id' => '7', 'invoice_status' => 'UNPAID', 'message' => ''];
+
+        return $fields + [
+            'signature' => Signature::build(['0', '7', 'UNPAID', ''], 'test_hash_token_abc123'),
+            'signature_v2' => Signature::buildV2(SignatureContext::Redirect, $fields, 'test_hash_token_abc123'),
+        ];
+    }
+
+    it('verifies every link GetPayIn built', function (array $case): void {
+        parse_str((string) parse_url($case['url'], PHP_URL_QUERY), $query);
+
+        $link = returnLinks()->verify(afterMiddleware($query), ['context' => $case['context']]);
+
+        expect($link->signatureVersion)->toBe(2)
+            ->and($link->message)->toBe($case['fields']['message'] ?? '')
+            ->and($link->externalReference)->toBe(isset($case['fields']['external_reference']) ? (string) $case['fields']['external_reference'] : null)
+            ->and($link->state)->toBe($case['unsigned']['state'] ?? null);
+    })->with(goldenLinkCases());
+
+    it('reads a null message as the empty one GetPayIn signed', function (): void {
+        $query = afterMiddleware(emptyMessageQuery());
+
+        expect($query['message'])->toBeNull();
+
+        $link = returnLinks()->verify($query, ['context' => 'redirect']);
+
+        expect($link->signatureVersion)->toBe(2)
+            ->and($link->message)->toBe('')
+            ->and($link->raw['message'])->toBe('');
+    });
+
+    it('reads a null message as the empty one under version 1', function (): void {
+        $query = afterMiddleware(emptyMessageQuery());
+        unset($query['signature_v2']);
+
+        $link = returnLinks()->verify($query, ['context' => 'redirect', 'requireSignatureV2' => false]);
+
+        expect($link->signatureVersion)->toBe(1)
+            ->and($link->unverifiedMessage)->toBe('')
+            ->and($link->raw['message'])->toBe('');
+    });
+
+    it('refuses a null signed parameter that GetPayIn would have sent with a value', function (string $name): void {
+        $query = afterMiddleware(emptyMessageQuery());
+        $query[$name] = null;
+
+        expect(returnLinks()->isValid($query, ['context' => 'redirect']))->toBeFalse();
+    })->with(['success', 'invoice_id', 'invoice_status', 'external_reference']);
+
+    it('refuses a null state when one is expected', function (): void {
+        $query = afterMiddleware(emptyMessageQuery() + ['state' => '']);
+
+        expect(returnLinks()->isValid($query, ['context' => 'redirect', 'expectedState' => 'S1']))->toBeFalse();
+    });
+});
+
+/**
  * PHP reads the text before a link's first `?` as parameters too when it holds
  * `=` or a separator, so a pair hidden there is read by the application and
  * never seen by a check that starts at the `?`.
