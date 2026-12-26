@@ -150,6 +150,10 @@ final class Cards
             : null;
 
         if (($answer['status'] ?? null) === 'requires_authentication') {
+            if ($reply->status !== 202 || ($answer['success'] ?? null) !== false) {
+                throw $this->unconfirmedCharge($reply->status, $answer, 'asked for authentication in a form the API does not use');
+            }
+
             return $this->toAuthenticationRequired($reply->status, $answer, $data);
         }
 
@@ -280,16 +284,19 @@ final class Cards
     /**
      * The error for a charge answer that is neither a result nor a usable request
      * to authenticate. The charge may have gone through, so it carries the real
-     * status and says what the answer lacked; the server's own message wins when
-     * it sent one.
+     * status and says what the answer lacked. The SDK's wording always leads, so
+     * the outcome is never described as known; GetPayIn's own message, when it
+     * sent one, follows it.
      *
      * @param  array<string, mixed>  $answer
      */
     private function unconfirmedCharge(int $status, array $answer, string $lacked): PaylinkChargeUnconfirmedException
     {
-        $message = is_string($answer['message'] ?? null) && $answer['message'] !== ''
-            ? $answer['message']
-            : "The charge answer ({$status}) {$lacked}, so the outcome is unknown and the charge may have gone through. Check your records or the webhook before you charge again.";
+        $message = "The charge answer ({$status}) {$lacked}, so the outcome is unknown and the charge may have gone through. Check your records or the webhook before you charge again.";
+
+        if (is_string($answer['message'] ?? null) && $answer['message'] !== '') {
+            $message .= " GetPayIn said: {$answer['message']}";
+        }
 
         return new PaylinkChargeUnconfirmedException($message, $status, null, $answer);
     }

@@ -48,6 +48,10 @@ function refusedChargeBodies(): array
         'no success' => [json_encode(['data' => CHARGE_PAID['data']]), 200],
         'success "yes"' => [json_encode(['success' => 'yes', 'data' => CHARGE_PAID['data']]), 201],
         'a step-up request with no data' => ['{"status":"requires_authentication","success":false}', 202],
+        'a step-up request on a 200' => [json_encode(CHARGE_CHALLENGE), 200],
+        'a step-up request on a 201' => [json_encode(CHARGE_CHALLENGE), 201],
+        'a step-up request with success true' => [json_encode(['success' => true] + CHARGE_CHALLENGE), 202],
+        'a step-up request with no success' => [json_encode(array_diff_key(CHARGE_CHALLENGE, ['success' => 1])), 202],
     ];
 
     foreach (array_keys(CHARGE_PAID['data']) as $field) {
@@ -199,15 +203,16 @@ describe('asking for 3-D Secure', function (): void {
         expect($transport->requests)->toHaveCount(1);
     });
 
-    it('throws a 202 that names no step as an API error', function (): void {
+    it('keeps the unknown-outcome wording on a 202 that names no step, and appends GetPayIn\'s message', function (): void {
         [$client] = chargeClient(recordsAnswer(['success' => false, 'message' => 'Something else.'], 202));
 
         try {
             $client->cards->charge([...CHARGE_BASE, ...CHARGE_AUTH]);
-            $this->fail('A PaylinkApiException was expected.');
-        } catch (PaylinkApiException $error) {
+            $this->fail('A PaylinkChargeUnconfirmedException was expected.');
+        } catch (PaylinkChargeUnconfirmedException $error) {
             expect($error->status)->toBe(202)
-                ->and($error->getMessage())->toBe('Something else.');
+                ->and($error->getMessage())->toContain('outcome is unknown')->toContain('may have gone through')
+                ->and($error->getMessage())->toEndWith('Something else.');
         }
     });
 
@@ -438,8 +443,19 @@ describe('a charge answer without a usable result', function (): void {
     it('throws for a completed charge with a null or non-scalar field, or a step-up request with partial data', function (string $body, int $status) use ($thrown): void {
         $error = $thrown($body, $status);
 
-        expect($error->status)->toBe($status);
+        expect($error->status)->toBe($status)
+            ->and($error->getMessage())->toContain('may have gone through');
     })->with(refusedChargeBodies());
+
+    it('refuses a step-up request that is not a 202 with success false', function (int $status, bool $success) use ($thrown): void {
+        $error = $thrown(json_encode(['success' => $success] + CHARGE_CHALLENGE), $status);
+
+        expect($error->status)->toBe($status);
+    })->with([
+        'a 200 with success false' => [200, false],
+        'a 201 with success false' => [201, false],
+        'a 202 with success true' => [202, true],
+    ]);
 
     it('raises no PHP warning for any refused answer', function (): void {
         $warnings = [];
