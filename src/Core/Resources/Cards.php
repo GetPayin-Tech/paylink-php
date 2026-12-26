@@ -257,9 +257,9 @@ final class Cards
             path: $spec->path,
             body: SignRequest::build($spec, $params, $this->config->publicToken, $this->config->hashToken()),
             idempotencyKey: $spec->idempotent ? $idempotencyKey : null,
+            envelope: $movesMoney,
             acceptStatuses: $movesMoney ? [202] : [],
             onMalformedSuccess: $movesMoney ? MalformedSuccess::ChargeUnconfirmed : null,
-            requiredFields: $movesMoney ? self::CHARGE_FIELDS : [],
         );
 
         if (! $movesMoney) {
@@ -268,11 +268,26 @@ final class Cards
 
         $reply = $this->http->answer($options);
 
-        if ($reply->status === 202 || ! is_array($reply->body)) {
-            throw $this->unconfirmedCharge($reply->status, is_array($reply->body) ? $reply->body : [], 'was accepted but not completed');
+        $answer = is_array($reply->body) ? $reply->body : [];
+
+        if ($reply->status === 202) {
+            throw $this->unconfirmedCharge($reply->status, $answer, 'was accepted but not completed');
         }
 
-        return $reply->body;
+        if (($answer['success'] ?? null) !== true) {
+            throw $this->unconfirmedCharge($reply->status, $answer, 'did not say `success` true');
+        }
+
+        $data = isset($answer['data']) && is_array($answer['data']) ? $answer['data'] : [];
+
+        $missing = $this->missingScalars($data, self::CHARGE_FIELDS);
+
+        if ($missing !== []) {
+            throw $this->unconfirmedCharge($status, $answer, "{$lead} a usable " . implode(', ', array_map(fn (string $field): string => "`{$field}`", $missing)));
+        }
+    }
+
+        return $data;
     }
 
     /**
@@ -301,13 +316,19 @@ final class Cards
      */
     private function hasScalars(array $data, array $fields): bool
     {
-        foreach ($fields as $field) {
-            if (! is_scalar($data[$field] ?? null)) {
-                return false;
-            }
-        }
+        return $this->missingScalars($data, $fields) === [];
+    }
 
-        return true;
+    /**
+     * The named fields of `$data` that are absent or not a scalar.
+     *
+     * @param  array<string, mixed>  $data
+     * @param  list<string>  $fields
+     * @return list<string>
+     */
+    private function missingScalars(array $data, array $fields): array
+    {
+        return array_values(array_filter($fields, fn (string $field): bool => ! is_scalar($data[$field] ?? null)));
     }
 
     /**

@@ -187,6 +187,22 @@ describe('vcc->charge', function (): void {
         'a string' => ['"done"', 200, 'v-4'],
     ]);
 
+    it('refuses a 200 whose success is not true, with the real status, and never retries it', function (array $envelope): void {
+        [$client, $transport] = vccClient(recordsAnswer($envelope, 200), recordsAnswer(VCC_CHARGED, 201));
+
+        try {
+            $client->vcc->charge([...VCC_CARD, 'currencyId' => 1, 'price' => '100.00', 'product' => 'Widget']);
+            $this->fail('A PaylinkChargeUnconfirmedException was expected.');
+        } catch (PaylinkChargeUnconfirmedException $error) {
+            expect($error->status)->toBe(200)
+                ->and($error->getMessage())->toContain('may have gone through')
+                ->and($transport->requests)->toHaveCount(1);
+        }
+    })->with([
+        'success missing' => [['data' => VCC_CHARGED['data']]],
+        'success a string' => [['success' => '1', 'data' => VCC_CHARGED['data']]],
+    ]);
+
     it('keeps a plain decline a PaylinkApiException', function (): void {
         [$client] = vccClient(recordsAnswer(['success' => false, 'message' => 'Card declined.', 'fields' => []], 422));
 

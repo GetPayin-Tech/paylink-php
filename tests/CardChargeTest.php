@@ -465,6 +465,22 @@ describe('a charge answer without a usable result', function (): void {
             ->and($error->getMessage())->toContain('may have gone through');
     });
 
+    it('refuses a 200 on completeAuthentication whose success is not true, with the real status, and never retries it', function (array $envelope): void {
+        [$client, $transport] = chargeClient(recordsAnswer($envelope, 200), recordsAnswer(CHARGE_PAID, 200));
+
+        try {
+            $client->cards->completeAuthentication(['cardToken' => 'tok_1', 'invoiceId' => 12, 'authenticationTransactionId' => 'txn_8841']);
+            $this->fail('A PaylinkChargeUnconfirmedException was expected.');
+        } catch (PaylinkChargeUnconfirmedException $error) {
+            expect($error->status)->toBe(200)
+                ->and($error->getMessage())->toContain('may have gone through')
+                ->and($transport->requests)->toHaveCount(1);
+        }
+    })->with([
+        'success missing' => [['data' => CHARGE_PAID['data']]],
+        'success a string' => [['success' => '1', 'data' => CHARGE_PAID['data']]],
+    ]);
+
     it('refuses a 202 on completeAuthentication even with every field of a paid charge, and never retries it', function (): void {
         [$client, $transport] = chargeClient(recordsAnswer(CHARGE_PAID, 202), recordsAnswer(CHARGE_PAID, 200));
 

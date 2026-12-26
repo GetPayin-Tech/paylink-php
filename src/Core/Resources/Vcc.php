@@ -84,21 +84,26 @@ final class Vcc
             path: $spec->path,
             body: $body,
             idempotencyKey: $idempotencyKey,
+            envelope: true,
             acceptStatuses: [202],
             onMalformedSuccess: MalformedSuccess::ChargeUnconfirmed,
-            requiredFields: self::CHARGE_FIELDS,
         ));
 
-        if ($reply->status === 202 || ! is_array($reply->body)) {
+        $answer = is_array($reply->body) ? $reply->body : [];
+        $data = isset($answer['data']) && is_array($answer['data']) ? $answer['data'] : [];
+
+        $missing = $this->missingScalars($data, self::CHARGE_FIELDS);
+
+        if ($reply->status === 202 || ($answer['success'] ?? null) !== true || $missing !== []) {
+            $lacks = $missing === [] ? '' : ' (it lacks a usable ' . implode(', ', array_map(fn (string $field): string => "`{$field}`", $missing)) . ')';
+
             throw new PaylinkChargeUnconfirmedException(
-                "The GetPayIn API answered {$reply->status} to a charge without completing it, so the outcome of the call is unknown and the charge may have gone through. Check your records or the webhook before you charge again.",
+                "The GetPayIn API answered {$reply->status} to a charge without completing it{$lacks}, so the outcome of the call is unknown and the charge may have gone through. Check your records or the webhook before you charge again.",
                 $reply->status,
                 null,
-                $reply->body,
+                $answer,
             );
         }
-
-        $data = $reply->body;
 
         return [
             'invoiceId' => (int) $data['invoice_id'],
@@ -107,6 +112,18 @@ final class Vcc
             'currency' => (string) $data['currency'],
             'paidStatus' => (string) $data['paid_status'],
         ];
+    }
+
+    /**
+     * The named fields of `$data` that are absent or not a scalar.
+     *
+     * @param  array<string, mixed>  $data
+     * @param  list<string>  $fields
+     * @return list<string>
+     */
+    private function missingScalars(array $data, array $fields): array
+    {
+        return array_values(array_filter($fields, fn (string $field): bool => ! is_scalar($data[$field] ?? null)));
     }
 
     /** A value GetPayIn reads as not sent: nothing, or text that is empty once trimmed. */
