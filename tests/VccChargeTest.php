@@ -36,6 +36,19 @@ describe('vcc->charge', function (): void {
         expect($client->vcc->charge([...VCC_CARD, 'currencyId' => 1, 'price' => '100.00', 'product' => 'Widget'])['amount'])->toBe(10000);
     });
 
+    it('refuses a 202 even with every field of a paid charge, and never retries it', function (?string $key): void {
+        [$client, $transport] = vccClient(recordsAnswer(VCC_CHARGED, 202), recordsAnswer(VCC_CHARGED, 201));
+
+        try {
+            $client->vcc->charge([...VCC_CARD, 'currencyId' => 1, 'price' => '100.00', 'product' => 'Widget'], $key);
+            $this->fail('A PaylinkChargeUnconfirmedException was expected.');
+        } catch (PaylinkChargeUnconfirmedException $error) {
+            expect($error->status)->toBe(202)
+                ->and($error->getMessage())->toContain('may have gone through')
+                ->and($transport->requests)->toHaveCount(1);
+        }
+    })->with(['no key' => [null], 'a key' => ['key-1']]);
+
     it('without items sends the body and signatures it always sent', function (): void {
         [$client, $transport] = vccClient(recordsAnswer(VCC_CHARGED, 201));
 

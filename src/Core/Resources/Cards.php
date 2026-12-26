@@ -205,7 +205,8 @@ final class Cards
      * (`POST /api/v2/integration/tokens/authentication/complete`). Pass the
      * `cardToken`, `invoiceId` and `authenticationTransactionId` from the
      * authentication answer of {@see charge()} once the payer is back. A failed
-     * authentication throws {@see PaylinkApiException} with status 422. A 2xx
+     * authentication throws {@see PaylinkApiException} with status 422. A 202
+     * is refused whatever its body holds: a completed result is never a 202. A 2xx
      * answer whose body is not a JSON object holding a `data` object, says
      * `success` false, or lacks one of `invoice_id`, `invoice_number`, `amount`,
      * `currency`, `paid_status` and `card_token` in `data`, throws
@@ -241,21 +242,36 @@ final class Cards
     }
 
     /**
+     * Send a signed call. A call that moves money (`$movesMoney`) completes only
+     * as a 2xx other than 202: GetPayIn never answers 202 to it, so a 202 is
+     * thrown as an unconfirmed charge even when its body carries every field.
+     *
      * @param  array<string, mixed>  $params
      * @return array<string, mixed>
      */
     private function send(EndpointSpec $spec, array $params, ?string $idempotencyKey, bool $movesMoney = false): array
     {
-        $body = SignRequest::build($spec, $params, $this->config->publicToken, $this->config->hashToken());
-
-        return $this->http->object(new RequestOptions(
+        $options = new RequestOptions(
             method: 'POST',
             path: $spec->path,
-            body: $body,
+            body: SignRequest::build($spec, $params, $this->config->publicToken, $this->config->hashToken()),
             idempotencyKey: $spec->idempotent ? $idempotencyKey : null,
+            acceptStatuses: $movesMoney ? [202] : [],
             onMalformedSuccess: $movesMoney ? MalformedSuccess::ChargeUnconfirmed : null,
             requiredFields: $movesMoney ? self::CHARGE_FIELDS : [],
-        ));
+        );
+
+        if (! $movesMoney) {
+            return $this->http->object($options);
+        }
+
+        $reply = $this->http->answer($options);
+
+        if ($reply->status === 202 || ! is_array($reply->body)) {
+            throw $this->unconfirmedCharge($reply->status, is_array($reply->body) ? $reply->body : [], 'was accepted but not completed');
+        }
+
+        return $reply->body;
     }
 
     /**

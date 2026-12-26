@@ -62,7 +62,8 @@ final class Vcc
      * holding a `data` object, says `success` false, or lacks one of `invoice_id`,
      * `invoice_number`, `amount`, `currency` and `paid_status` in `data`, throws
      * {@see PaylinkChargeUnconfirmedException} too, with the real status: the
-     * outcome is unknown and the card may have been charged.
+     * outcome is unknown and the card may have been charged. So does a 202, which
+     * the API never sends for a completed charge, even with every field in its body.
      *
      * The result's `amount` is an integer in minor units of `currency` (`10000` is
      * 100.00 for a two-decimal currency), unlike the `price` you send.
@@ -77,14 +78,26 @@ final class Vcc
         $spec = FieldOrders::vccCharge();
         $body = SignRequest::build($spec, $params, $this->config->publicToken, $this->config->hashToken());
 
-        $data = $this->http->object(new RequestOptions(
+        $reply = $this->http->answer(new RequestOptions(
             method: 'POST',
             path: $spec->path,
             body: $body,
             idempotencyKey: $idempotencyKey,
+            acceptStatuses: [202],
             onMalformedSuccess: MalformedSuccess::ChargeUnconfirmed,
             requiredFields: self::CHARGE_FIELDS,
         ));
+
+        if ($reply->status === 202 || ! is_array($reply->body)) {
+            throw new PaylinkChargeUnconfirmedException(
+                "The GetPayIn API answered {$reply->status} to a charge without completing it, so the outcome of the call is unknown and the charge may have gone through. Check your records or the webhook before you charge again.",
+                $reply->status,
+                null,
+                $reply->body,
+            );
+        }
+
+        $data = $reply->body;
 
         return [
             'invoiceId' => (int) $data['invoice_id'],
