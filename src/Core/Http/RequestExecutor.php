@@ -296,7 +296,31 @@ final class RequestExecutor
             throw $this->toMalformedSuccess($mode, $response->status, $parsed ?? $response->body);
         }
 
+        $missing = $this->missingFields($options, $result);
+
+        if ($missing !== []) {
+            throw $this->toMalformedSuccess($mode, $response->status, $parsed, 'with a `data` object that lacks ' . implode(', ', array_map(fn (string $field): string => "`{$field}`", $missing)));
+        }
+
         return new Answer($response->status, $result);
+    }
+
+    /**
+     * The required fields a successful `data` object does not carry: absent, or
+     * `null` or not a scalar, which the resources would read as `0` or `''`.
+     *
+     * @return list<string>
+     */
+    private function missingFields(RequestOptions $options, mixed $data): array
+    {
+        if ($options->requiredFields === [] || ! is_array($data)) {
+            return [];
+        }
+
+        return array_values(array_filter(
+            $options->requiredFields,
+            fn (string $field): bool => ! is_scalar($data[$field] ?? null),
+        ));
     }
 
     /** Whether the mode belongs to a call that may have moved money. */

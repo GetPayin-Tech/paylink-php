@@ -204,6 +204,78 @@ describe('a 2xx answer with success false', function (): void {
 });
 
 /**
+ * A complete `data` object for each money call, and the fields GetPayIn always
+ * sends for it. `auth_code` and `refund_amount` are always sent but may be null,
+ * so they are not required.
+ *
+ * @return array<string, array{0: array<string, mixed>, 1: list<string>}>
+ */
+function completeAnswers(): array
+{
+    $payment = ['invoice_id' => 7, 'paid_status' => 'PAID', 'auth_code' => 'A1'];
+    $charge = ['invoice_id' => 7, 'invoice_number' => 'INV-7', 'amount' => 1000, 'currency' => 'USD', 'paid_status' => 'PAID'];
+
+    return [
+        'cards->completeAuthentication' => [[...$charge, 'card_token' => 'tok_1'], ['invoice_id', 'invoice_number', 'amount', 'currency', 'paid_status', 'card_token']],
+        'vcc->charge' => [$charge, ['invoice_id', 'invoice_number', 'amount', 'currency', 'paid_status']],
+        'vcc->charge, no key' => [$charge, ['invoice_id', 'invoice_number', 'amount', 'currency', 'paid_status']],
+        'payments->settle' => [$payment, ['invoice_id', 'paid_status']],
+        'payments->void' => [$payment, ['invoice_id', 'paid_status']],
+        'payments->reverseAuthorization' => [$payment, ['invoice_id', 'paid_status']],
+        'payments->refund' => [[...$payment, 'refund_amount' => '1.00'], ['invoice_id', 'paid_status']],
+        'payments->refund, key' => [[...$payment, 'refund_amount' => '1.00'], ['invoice_id', 'paid_status']],
+    ];
+}
+
+describe('a 2xx answer whose data lacks a field GetPayIn always sends', function (): void {
+    it('is the unknown-outcome exception of the call, with the real status, never retried, and raises no warning', function (string $call, string $class, string $field, bool $null): void {
+        [$data] = completeAnswers()[$call];
+
+        if ($null) {
+            $data[$field] = null;
+        } else {
+            unset($data[$field]);
+        }
+
+        $warnings = [];
+        set_error_handler(function (int $level, string $message) use (&$warnings): bool {
+            $warnings[] = $message;
+
+            return true;
+        });
+
+        try {
+            [$error, $requests] = outcomeThrown($call, new Response(201, (string) json_encode(['success' => true, 'data' => $data])));
+        } finally {
+            restore_error_handler();
+        }
+
+        expect($error::class)->toBe($class)
+            ->and($error->status)->toBe(201)
+            ->and($error->getMessage())->toContain("`{$field}`")->toContain('unknown')
+            ->and($requests)->toBe(1)
+            ->and($warnings)->toBe([]);
+    })->with(fn () => (function (): iterable {
+        foreach (completeAnswers() as $call => [, $fields]) {
+            $class = str_starts_with($call, 'payments->') ? PaylinkOutcomeUnknownException::class : PaylinkChargeUnconfirmedException::class;
+
+            foreach ($fields as $field) {
+                yield "{$call}, {$field} missing" => [$call, $class, $field, false];
+                yield "{$call}, {$field} null" => [$call, $class, $field, true];
+            }
+        }
+    })());
+
+    it('still maps an answer that leaves out auth_code and refund_amount, which stay optional', function (string $call): void {
+        $client = makeClient(new FakeTransport(FakeTransport::ok(['invoice_id' => 7, 'paid_status' => 'PAID'])));
+
+        $result = outcomeCalls()[$call]($client);
+
+        expect($result['invoiceId'])->toBe(7)->and($result['authCode'])->toBeNull();
+    })->with(['payments->settle', 'payments->void', 'payments->reverseAuthorization', 'payments->refund']);
+});
+
+/**
  * A list call answers with a list in `data`, so an envelope whose `data` is a
  * list is a good answer for it and for it alone.
  */

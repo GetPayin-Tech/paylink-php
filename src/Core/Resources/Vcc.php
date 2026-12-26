@@ -23,6 +23,9 @@ use GetPayin\Paylink\Core\PaylinkClient;
  */
 final class Vcc
 {
+    /** The fields a successful charge answer carries in its `data`. */
+    private const CHARGE_FIELDS = ['invoice_id', 'invoice_number', 'amount', 'currency', 'paid_status'];
+
     public function __construct(
         private readonly Config $config,
         private readonly RequestExecutor $http,
@@ -56,9 +59,10 @@ final class Vcc
      * so check your records or wait for the webhook before you charge again. A
      * repeated charge can also throw {@see PaylinkChargeAlreadySubmittedException}.
      * Neither is ever retried. A 2xx answer whose body is not a JSON object
-     * holding a `data` object, or says `success` false, throws
-     * {@see PaylinkChargeUnconfirmedException} too, with the real status: the outcome is unknown and the card may have
-     * been charged.
+     * holding a `data` object, says `success` false, or lacks one of `invoice_id`,
+     * `invoice_number`, `amount`, `currency` and `paid_status` in `data`, throws
+     * {@see PaylinkChargeUnconfirmedException} too, with the real status: the
+     * outcome is unknown and the card may have been charged.
      *
      * @param  array<string, mixed>  $params
      * @return array{invoiceId: int, invoiceNumber: string, amount: int, currency: string, paidStatus: string}
@@ -76,6 +80,7 @@ final class Vcc
             body: $body,
             idempotencyKey: $idempotencyKey,
             onMalformedSuccess: MalformedSuccess::ChargeUnconfirmed,
+            requiredFields: self::CHARGE_FIELDS,
         ));
 
         return [

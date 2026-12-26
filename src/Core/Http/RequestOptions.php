@@ -25,6 +25,10 @@ namespace GetPayin\Paylink\Core\Http;
  * - `onMalformedSuccess` says what a 2xx answer that is not a JSON object with its
  *   `data` object becomes, see {@see MalformedSuccess}. Left out, a GET is a
  *   `Read` and any other call `Lenient`.
+ * - `requiredFields` names the `data` fields GetPayIn always sends for the
+ *   call. A successful answer whose `data` lacks one, or holds `null` or a
+ *   non-scalar for it, is turned into the error of `onMalformedSuccess` like any
+ *   other unusable success. A field GetPayIn may send as `null` is left out.
  */
 final class RequestOptions
 {
@@ -32,6 +36,7 @@ final class RequestOptions
      * @param  array<string, mixed>|null  $body
      * @param  array<string, string>|null  $query
      * @param  array<int, int>  $acceptStatuses
+     * @param  list<string>  $requiredFields
      */
     public function __construct(
         public readonly string $method,
@@ -43,5 +48,6 @@ final class RequestOptions
         public readonly bool $envelope = false,
         public readonly array $acceptStatuses = [],
         public readonly ?MalformedSuccess $onMalformedSuccess = null,
+        public readonly array $requiredFields = [],
     ) {}
 }

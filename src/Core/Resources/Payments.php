@@ -23,6 +23,9 @@ use GetPayin\Paylink\Core\PaylinkClient;
  */
 final class Payments
 {
+    /** The fields every successful settle, void, reverse and refund answer carries in its `data`. `auth_code` and `refund_amount` are always sent but may be `null`. */
+    private const PAYMENT_FIELDS = ['invoice_id', 'paid_status'];
+
     public function __construct(
         private readonly Config $config,
         private readonly RequestExecutor $http,
@@ -31,9 +34,10 @@ final class Payments
     /**
      * Void a paid invoice (`POST /api/integration/void`). Never retried: the API
      * does not read an `Idempotency-Key` here, so a replay could act twice. A 2xx
-     * answer whose body is not a JSON object with its `data`, or says `success`
-     * false, throws {@see PaylinkOutcomeUnknownException} with the real status,
-     * and a {@see PaylinkConnectionException} leaves the outcome unknown too: check with
+     * answer whose body is not a JSON object with its `data`, says `success`
+     * false, or lacks `invoice_id` or `paid_status` in `data`, throws
+     * {@see PaylinkOutcomeUnknownException} with the real status, and a
+     * {@see PaylinkConnectionException} leaves the outcome unknown too: check with
      * {@see checkStatus()} before you void again.
      *
      * @param  array<string, mixed>  $params
@@ -48,7 +52,8 @@ final class Payments
      * Refund a paid invoice, full or partial (`POST /api/integration/refund`).
      * Pass `$idempotencyKey` to make retries safe: the API honors it here, and
      * the same key with different terms is refused with 409. A 2xx answer whose
-     * body is not a JSON object with its `data`, or says `success` false, throws
+     * body is not a JSON object with its `data`, says `success` false, or lacks
+     * `invoice_id` or `paid_status` in `data`, throws
      * {@see PaylinkOutcomeUnknownException} with the real status. Without a key a
      * {@see PaylinkConnectionException} leaves the outcome unknown: check with
      * {@see checkStatus()} before you refund again.
@@ -75,7 +80,8 @@ final class Payments
      * retried: the API does not read an `Idempotency-Key` here, so a replay after
      * a lost answer could capture twice. If the answer is lost, call
      * {@see checkStatus()} before you capture again. A 2xx answer whose body is
-     * not a JSON object with its `data`, or says `success` false, throws
+     * not a JSON object with its `data`, says `success` false, or lacks
+     * `invoice_id` or `paid_status` in `data`, throws
      * {@see PaylinkOutcomeUnknownException} with the real status, and a
      * {@see PaylinkConnectionException} leaves the outcome unknown too.
      *
@@ -90,8 +96,9 @@ final class Payments
     /**
      * Reverse an authorization hold (`POST /api/integration/reverse-authorization`).
      * Never retried: the API does not read an `Idempotency-Key` here. A 2xx answer
-     * whose body is not a JSON object with its `data`, or says `success` false,
-     * throws {@see PaylinkOutcomeUnknownException} with the real status, and a
+     * whose body is not a JSON object with its `data`, says `success` false, or
+     * lacks `invoice_id` or `paid_status` in `data`, throws
+     * {@see PaylinkOutcomeUnknownException} with the real status, and a
      * {@see PaylinkConnectionException} leaves the outcome unknown too.
      *
      * @param  array<string, mixed>  $params
@@ -114,14 +121,15 @@ final class Payments
      */
     public function checkStatus(array $params): array
     {
-        return $this->mapPayment($this->send(FieldOrders::paymentCheckStatus(), $params, replaySafe: true, onMalformedSuccess: MalformedSuccess::Read));
+        return $this->mapPayment($this->send(FieldOrders::paymentCheckStatus(), $params, replaySafe: true, onMalformedSuccess: MalformedSuccess::Read, requiredFields: []));
     }
 
     /**
      * @param  array<string, mixed>  $params
+     * @param  list<string>  $requiredFields
      * @return array<string, mixed>
      */
-    private function send(EndpointSpec $spec, array $params, ?string $idempotencyKey = null, bool $replaySafe = false, MalformedSuccess $onMalformedSuccess = MalformedSuccess::OutcomeUnknown): array
+    private function send(EndpointSpec $spec, array $params, ?string $idempotencyKey = null, bool $replaySafe = false, MalformedSuccess $onMalformedSuccess = MalformedSuccess::OutcomeUnknown, array $requiredFields = self::PAYMENT_FIELDS): array
     {
         $body = SignRequest::build($spec, $params, $this->config->publicToken, $this->config->hashToken());
 
@@ -132,6 +140,7 @@ final class Payments
             idempotencyKey: $spec->idempotent ? $idempotencyKey : null,
             replaySafe: $replaySafe ?: null,
             onMalformedSuccess: $onMalformedSuccess,
+            requiredFields: $requiredFields,
         ));
     }
 
