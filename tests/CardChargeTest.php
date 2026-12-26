@@ -219,7 +219,8 @@ describe('asking for 3-D Secure', function (): void {
     it('throws an authentication step that came back without its details', function (): void {
         [$client] = chargeClient(recordsAnswer(['success' => false, 'status' => 'requires_authentication'], 202));
 
-        expect(fn () => $client->cards->charge([...CHARGE_BASE, ...CHARGE_AUTH]))->toThrow(PaylinkApiException::class);
+        expect(fn () => $client->cards->charge([...CHARGE_BASE, ...CHARGE_AUTH]))
+            ->toThrow(PaylinkChargeUnconfirmedException::class, 'asked for authentication but came back without its details');
     });
 
     it('does not turn a 202 answer into a failure on its own', function (): void {
@@ -447,6 +448,22 @@ describe('a charge answer without a usable result', function (): void {
         expect($error->status)->toBe($status)
             ->and($error->getMessage())->toContain('may have gone through');
     })->with(refusedChargeBodies());
+
+    it('says the step asked for authentication without its details when one of its five details is unusable', function (string $field, mixed $value, bool $absent) use ($thrown): void {
+        $data = $absent ? array_diff_key(CHARGE_CHALLENGE['data'], [$field => 1]) : [$field => $value] + CHARGE_CHALLENGE['data'];
+        $error = $thrown(json_encode([...CHARGE_CHALLENGE, 'data' => $data]), 202);
+
+        expect($error->status)->toBe(202)
+            ->and($error->getMessage())->toContain('asked for authentication but came back without a usable')->toContain("`{$field}`");
+    })->with(function (): iterable {
+        foreach (array_keys(CHARGE_CHALLENGE['data']) as $field) {
+            foreach (['null' => null, 'a list' => [1], 'an object' => ['a' => 1]] as $kind => $value) {
+                yield "{$field} {$kind}" => [$field, $value, false];
+            }
+
+            yield "{$field} absent" => [$field, null, true];
+        }
+    });
 
     it('refuses a step-up request that is not a 202 with success false', function (int $status, bool $success) use ($thrown): void {
         $error = $thrown(json_encode(['success' => $success] + CHARGE_CHALLENGE), $status);
