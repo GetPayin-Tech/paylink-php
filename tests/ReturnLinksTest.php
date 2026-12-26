@@ -519,6 +519,13 @@ describe('text before the first question mark', function (): void {
             ->and(validInSubprocess('https://shop.example/a;b?' . $query, '&'))->toBe('1');
     });
 
+    it('under a configured ; reads an address with a plain ; as a path and refuses one that sets success', function (): void {
+        $query = (string) parse_url(goldenLink('redirect, declined')['url'], PHP_URL_QUERY);
+
+        expect(validInSubprocess('https://shop.example/a;b?' . $query, '&;'))->toBe('1')
+            ->and(validInSubprocess('/a;success=1;z=?' . $query, '&;'))->toBe('0');
+    });
+
     it('refuses text before the first ? that is not an address', function (string $prefix): void {
         $query = (string) parse_url(goldenLink('redirect, paid, with an external_reference')['url'], PHP_URL_QUERY);
         $options = ['context' => 'redirect'];
