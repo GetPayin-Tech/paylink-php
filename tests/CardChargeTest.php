@@ -34,6 +34,41 @@ function chargeClient(Response ...$responses): array
     return [makeClient($transport, goldenV2()['hashToken']), $transport];
 }
 
+/**
+ * Every charge answer the SDK refuses as an unknown outcome, by name: the body
+ * and the status it arrives with.
+ *
+ * @return array<string, array{0: string, 1: int}>
+ */
+function refusedChargeBodies(): array
+{
+    $bodies = [
+        'an empty array' => ['{"success":true,"data":[]}', 202],
+        'a list' => ['{"success":true,"data":[1,2]}', 200],
+        'no success' => [json_encode(['data' => CHARGE_PAID['data']]), 200],
+        'success "yes"' => [json_encode(['success' => 'yes', 'data' => CHARGE_PAID['data']]), 201],
+        'a step-up request with no data' => ['{"status":"requires_authentication","success":false}', 202],
+    ];
+
+    foreach (array_keys(CHARGE_PAID['data']) as $field) {
+        foreach (['null' => null, 'a list' => [1], 'an object' => ['a' => 1]] as $kind => $value) {
+            $bodies["a charge with {$field} {$kind}"] = [json_encode(['success' => true, 'data' => [$field => $value] + CHARGE_PAID['data']]), 200];
+        }
+
+        $bodies["a charge without {$field}"] = [json_encode(['success' => true, 'data' => array_diff_key(CHARGE_PAID['data'], [$field => 1])]), 201];
+    }
+
+    foreach (array_keys(CHARGE_CHALLENGE['data']) as $field) {
+        foreach (['null' => null, 'a list' => [1], 'an object' => ['a' => 1]] as $kind => $value) {
+            $bodies["a step-up request with {$field} {$kind}"] = [json_encode([...CHARGE_CHALLENGE, 'data' => [$field => $value] + CHARGE_CHALLENGE['data']]), 202];
+        }
+
+        $bodies["a step-up request without {$field}"] = [json_encode([...CHARGE_CHALLENGE, 'data' => array_diff_key(CHARGE_CHALLENGE['data'], [$field => 1])]), 202];
+    }
+
+    return $bodies;
+}
+
 describe('without the new fields', function (): void {
     it('sends the body and signature it always sent and returns a paid result', function (): void {
         [$client, $transport] = chargeClient(recordsAnswer(CHARGE_PAID, 201));
@@ -400,8 +435,15 @@ describe('a charge answer without a usable result', function (): void {
         'a 200 with success 1' => [200, '1'],
     ]);
 
-    it('raises no PHP warning for any of these answers', function (): void {
+    it('throws for a completed charge with a null or non-scalar field, or a step-up request with partial data', function (string $body, int $status) use ($thrown): void {
+        $error = $thrown($body, $status);
+
+        expect($error->status)->toBe($status);
+    })->with(refusedChargeBodies());
+
+    it('raises no PHP warning for any refused answer', function (): void {
         $warnings = [];
+        $thrownCount = 0;
         set_error_handler(function (int $no, string $text) use (&$warnings): bool {
             $warnings[] = $text;
 
@@ -409,13 +451,21 @@ describe('a charge answer without a usable result', function (): void {
         });
 
         try {
-            [$client] = chargeClient(new Response(202, '{"success":true,"data":[]}'));
-            expect(fn () => $client->cards->charge([...CHARGE_BASE, ...CHARGE_AUTH]))->toThrow(PaylinkChargeUnconfirmedException::class);
+            foreach (refusedChargeBodies() as $name => [$body, $status]) {
+                [$client] = chargeClient(new Response($status, $body));
+
+                try {
+                    $client->cards->charge([...CHARGE_BASE, ...CHARGE_AUTH]);
+                } catch (PaylinkChargeUnconfirmedException) {
+                    $thrownCount++;
+                }
+            }
         } finally {
             restore_error_handler();
         }
 
-        expect($warnings)->toBe([]);
+        expect($warnings)->toBe([])
+            ->and($thrownCount)->toBe(count(refusedChargeBodies()));
     });
 
     it('still returns a completed charge and a step-up request', function (): void {

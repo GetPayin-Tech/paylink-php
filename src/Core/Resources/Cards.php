@@ -27,6 +27,9 @@ final class Cards
     /** The fields a completed charge answer carries in its `data`. */
     private const CHARGE_FIELDS = ['invoice_id', 'invoice_number', 'amount', 'currency', 'paid_status', 'card_token'];
 
+    /** The fields a request to authenticate carries in its `data`. */
+    private const STEP_UP_FIELDS = ['invoice_id', 'card_token', 'step_up_url', 'access_token', 'authentication_transaction_id'];
+
     public function __construct(
         private readonly Config $config,
         private readonly RequestExecutor $http,
@@ -154,7 +157,7 @@ final class Cards
             throw $this->unconfirmedCharge($reply->status, $answer, 'did not complete and did not ask for authentication');
         }
 
-        if ($data === null || array_diff(self::CHARGE_FIELDS, array_keys($data)) !== []) {
+        if ($data === null || ! $this->hasScalars($data, self::CHARGE_FIELDS)) {
             throw $this->unconfirmedCharge($reply->status, $answer, 'came back without its details');
         }
 
@@ -257,6 +260,24 @@ final class Cards
     }
 
     /**
+     * Whether each named field of `$data` is present and a scalar: `null`, a list
+     * or an object is not a value the SDK can read.
+     *
+     * @param  array<string, mixed>  $data
+     * @param  list<string>  $fields
+     */
+    private function hasScalars(array $data, array $fields): bool
+    {
+        foreach ($fields as $field) {
+            if (! is_scalar($data[$field] ?? null)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
      * The error for a charge answer that is neither a result nor a usable request
      * to authenticate. The charge may have gone through, so it carries the real
      * status and says what the answer lacked; the server's own message wins when
@@ -280,7 +301,7 @@ final class Cards
      */
     private function toAuthenticationRequired(int $status, array $answer, ?array $data): array
     {
-        if ($data === null) {
+        if ($data === null || ! $this->hasScalars($data, self::STEP_UP_FIELDS)) {
             throw $this->unconfirmedCharge($status, $answer, 'asked for authentication but came back without its details');
         }
 
