@@ -117,10 +117,11 @@ final class Cards
      * {@see PaylinkChargeUnconfirmedException} with the real status: the outcome
      * is unknown and the charge may have gone through, so check your records or
      * the webhook before you charge again. It is never retried. So is a 2xx
-     * answer, 202 included, whose `success` is not `true` (the one exception is
-     * the 202 that asks for authentication, which is returned), whose `data` is
-     * empty, a list or missing a field of a charge answer, or that asks for
-     * authentication without its step-up details.
+     * answer whose `success` is not `true`, whose `data` is empty, a list or
+     * missing a field of a charge answer, or that asks for authentication
+     * without its step-up details. A completed charge arrives as HTTP 201; a 202
+     * is only ever the request to authenticate, which is returned, so any other
+     * 202 throws, even one that carries the fields of a paid charge.
      *
      * A repeat of a charge whose first attempt was recorded throws
      * {@see PaylinkChargeAlreadySubmittedException}: treat the outcome as unknown
@@ -158,6 +159,10 @@ final class Cards
             }
 
             return $this->toAuthenticationRequired($reply->status, $answer, $data);
+        }
+
+        if ($reply->status === 202) {
+            throw $this->unconfirmedCharge($reply->status, $answer, 'was accepted but not completed, and did not ask for authentication');
         }
 
         if (($answer['success'] ?? null) !== true) {

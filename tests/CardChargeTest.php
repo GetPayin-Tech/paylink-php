@@ -437,6 +437,7 @@ describe('a charge answer without a usable result', function (): void {
         'a 200 with no success' => [200, ''],
         'a 201 with success "no"' => [201, '"no"'],
         'a 202 with success "yes"' => [202, '"yes"'],
+        'a 202 with success true' => [202, 'true'],
         'a 200 with success 1' => [200, '1'],
     ]);
 
@@ -456,6 +457,13 @@ describe('a charge answer without a usable result', function (): void {
         'a 201 with success false' => [201, false],
         'a 202 with success true' => [202, true],
     ]);
+
+    it('refuses a 202 that carries every field of a paid charge, since a completed charge is only a 201', function () use ($thrown): void {
+        $error = $thrown(json_encode(CHARGE_PAID), 202);
+
+        expect($error->status)->toBe(202)
+            ->and($error->getMessage())->toContain('may have gone through');
+    });
 
     it('raises no PHP warning for any refused answer', function (): void {
         $warnings = [];

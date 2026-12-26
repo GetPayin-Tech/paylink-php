@@ -15,7 +15,8 @@ namespace GetPayin\Paylink\Core\Exceptions;
  * `vcc->charge`, whose `data` lacks a field GetPayIn always sends.
  * `cards->charge` also throws it for a 200 or 201 whose `success` is not `true`,
  * for a completed answer missing (or holding null for) a charge field, and for
- * a 202 that is neither a result nor a request to authenticate. The card may
+ * any 202 that is not a request to authenticate, since a completed charge is
+ * only ever a 201. The card may
  * already have been charged. It is not a decline. It is a {@see PaylinkOutcomeUnknownException}, so one `catch` covers it and
  * {@see PaylinkChargeAlreadySubmittedException}.
  *
