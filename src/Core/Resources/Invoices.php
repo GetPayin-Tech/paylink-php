@@ -36,7 +36,7 @@ final class Invoices
      * Pass `items`, 1 to 50 saved products as `['productId' => ..., 'quantity' => ...]`
      * (a whole quantity from 1 to 10000), instead of `orderTitle`, `orderAmount`
      * and `currency`. The amount is the sum of price times quantity, in the
-     * products' minor units, and the checkout title is built from the product
+     * products' hundredths of the major unit, and the checkout title is built from the product
      * names. Every product must be priced in one currency, and a `currency` you
      * send must be that currency.
      *

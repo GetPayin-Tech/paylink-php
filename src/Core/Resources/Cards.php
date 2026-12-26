@@ -130,8 +130,9 @@ final class Cards
      * and check your records or the webhook before you charge again.
      *
      * In a completed result, `amount` is the invoice total in hundredths of the
-     * currency's major unit (the `price` you send times 100), for every currency,
-     * and it includes any fees your account passes on to the customer.
+     * currency's major unit (the `price` you send times 100, or the total of the
+     * `items`), for every currency, and it includes any fees your account passes
+     * on to the customer.
      *
      * @param  array<string, mixed>  $params
      * @return array{requiresAuthentication: false, invoiceId: int, invoiceNumber: string, amount: int, currency: string, paidStatus: string, cardToken: string}|array{requiresAuthentication: true, invoiceId: int, cardToken: string, stepUpUrl: string, accessToken: string, authenticationTransactionId: string, message: string|null}
@@ -221,8 +222,9 @@ final class Cards
      * idempotency key and the SDK does not retry it.
      *
      * The result's `amount` is the invoice total in hundredths of the currency's
-     * major unit (the `price` you sent to {@see charge()} times 100), for every
-     * currency, and it includes any fees your account passes on to the customer.
+     * major unit (the `price` you sent to {@see charge()} times 100, or the total
+     * of the `items`), for every currency, and it includes any fees your account
+     * passes on to the customer.
      *
      * @param  array<string, mixed>  $params
      * @return array{requiresAuthentication: false, invoiceId: int, invoiceNumber: string, amount: int, currency: string, paidStatus: string, cardToken: string}

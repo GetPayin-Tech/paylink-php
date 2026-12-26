@@ -27,7 +27,8 @@ use GetPayin\Paylink\Core\PaylinkClient;
  * already has, is a 422 `PaylinkApiException` whose `errors` name the field.
  *
  * Charge a product by passing its `id` in the `items` of a payment. `price` is an
- * integer in minor units: `12345` is 123.45, and it is never converted.
+ * integer in hundredths of the major unit: `12345` is 123.45, and it is never
+ * converted.
  *
  * @phpstan-type Product array{id: string, name: string, description: string|null, price: int, currency: string|null, unit: string|null, images: array<int, string>, externalReference: string|null, createdAt: string|null, updatedAt: string|null}
  * @phpstan-type Money array{currency: string, amount: int}
@@ -61,7 +62,7 @@ final class Products
 
     /**
      * Create a product (`POST /api/v2/integration/products`). `$params` takes
-     * `name`, `price` (an integer in minor units, 0 to 999999999999), `currency`
+     * `name`, `price` (an integer in hundredths of the major unit, 0 to 999999999999), `currency`
      * and optionally `description`, `unit` (the name of one of your units, in any
      * case), `images` (up to 8 HTTPS URLs) and `externalReference` (your own id,
      * unique among your products).
@@ -234,7 +235,7 @@ final class Products
     {
         if (! is_int($price) || $price < 0 || $price > self::MAX_PRICE) {
             throw new PaylinkValidationException(
-                '`price` must be a whole number of minor units from 0 to ' . self::MAX_PRICE . '; 12345 is 123.45.',
+                '`price` must be a whole number of hundredths of the major unit from 0 to ' . self::MAX_PRICE . '; 12345 is 123.45.',
                 'price',
             );
         }

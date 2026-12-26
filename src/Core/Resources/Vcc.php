@@ -68,8 +68,8 @@ final class Vcc
      * the API never sends for a completed charge, even with every field in its body.
      *
      * The result's `amount` is the invoice total in hundredths of the currency's
-     * major unit (the `price` you send times 100), for every currency. No customer
-     * fees are added to it.
+     * major unit (the `price` you send times 100, or the total of the `items`),
+     * for every currency. No customer fees are added to it.
      *
      * @param  array<string, mixed>  $params
      * @return array{invoiceId: int, invoiceNumber: string, amount: int, currency: string, paidStatus: string}
