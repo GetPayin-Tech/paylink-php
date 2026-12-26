@@ -203,6 +203,36 @@ describe('vcc->charge', function (): void {
         'success a string' => [['success' => '1', 'data' => VCC_CHARGED['data']]],
     ]);
 
+    it('refuses a completed charge whose amount or invoice_id is not a whole number', function (string $field, mixed $value): void {
+        [$client, $transport] = vccClient(recordsAnswer(['success' => true, 'data' => [$field => $value] + VCC_CHARGED['data']], 201), recordsAnswer(VCC_CHARGED, 201));
+
+        try {
+            $client->vcc->charge([...VCC_CARD, 'currencyId' => 1, 'price' => '100.00', 'product' => 'Widget']);
+            $this->fail('A PaylinkChargeUnconfirmedException was expected.');
+        } catch (PaylinkChargeUnconfirmedException $error) {
+            expect($error->status)->toBe(201)
+                ->and($error->getMessage())->toContain("`{$field}`")->toContain('may have gone through')
+                ->and($transport->requests)->toHaveCount(1);
+        }
+    })->with(function (): iterable {
+        foreach (['amount', 'invoice_id'] as $field) {
+            foreach (['text' => 'abc', 'a decimal' => '12.5', 'a float with a fraction' => 12.5, 'empty' => '', 'true' => true] as $kind => $value) {
+                yield "{$field} {$kind}" => [$field, $value];
+            }
+        }
+    });
+
+    it('reads a whole number sent as digits or as a float without a fraction', function (mixed $amount, mixed $invoice): void {
+        [$client] = vccClient(recordsAnswer(['success' => true, 'data' => ['amount' => $amount, 'invoice_id' => $invoice] + VCC_CHARGED['data']], 201));
+
+        $result = $client->vcc->charge([...VCC_CARD, 'currencyId' => 1, 'price' => '100.00', 'product' => 'Widget']);
+
+        expect($result['amount'])->toBe(10000)->and($result['invoiceId'])->toBe(5);
+    })->with([
+        'digits' => ['10000', '5'],
+        'floats' => [10000.0, 5.0],
+    ]);
+
     it('keeps a plain decline a PaylinkApiException', function (): void {
         [$client] = vccClient(recordsAnswer(['success' => false, 'message' => 'Card declined.', 'fields' => []], 422));
 

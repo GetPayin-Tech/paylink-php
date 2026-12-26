@@ -12,6 +12,7 @@ use GetPayin\Paylink\Core\Exceptions\PaylinkValidationException;
 use GetPayin\Paylink\Core\Http\MalformedSuccess;
 use GetPayin\Paylink\Core\Http\RequestExecutor;
 use GetPayin\Paylink\Core\Http\RequestOptions;
+use GetPayin\Paylink\Core\Internal\ChargeFigures;
 use GetPayin\Paylink\Core\Internal\EndpointSpec;
 use GetPayin\Paylink\Core\Internal\FieldOrders;
 use GetPayin\Paylink\Core\Internal\ServerTrim;
@@ -118,8 +119,9 @@ final class Cards
      * is unknown and the charge may have gone through, so check your records or
      * the webhook before you charge again. It is never retried. So is a 2xx
      * answer whose `success` is not `true`, whose `data` is empty, a list or
-     * missing a field of a charge answer, or that asks for authentication
-     * without its step-up details. A completed charge arrives as HTTP 201; a 202
+     * missing a field of a charge answer, or whose `amount` or `invoice_id` is not
+     * a whole number, or that asks for authentication without its step-up
+     * details (its `invoice_id` a whole number too). A completed charge arrives as HTTP 201; a 202
      * is only ever the request to authenticate, which is returned, so any other
      * 202 throws, even one that carries the fields of a paid charge.
      *
@@ -170,9 +172,11 @@ final class Cards
             throw $this->unconfirmedCharge($reply->status, $answer, 'did not complete and did not ask for authentication');
         }
 
-        if ($data === null || ! $this->hasScalars($data, self::CHARGE_FIELDS)) {
+        if ($data === null) {
             throw $this->unconfirmedCharge($reply->status, $answer, 'came back without its details');
         }
+
+        $this->assertReadable($reply->status, $answer, $data, self::CHARGE_FIELDS, 'came back without');
 
         return $this->toChargeResult($data);
     }
@@ -210,7 +214,8 @@ final class Cards
      * is refused whatever its body holds: a completed result is never a 202. A 2xx
      * answer whose body is not a JSON object holding a `data` object, says
      * `success` false, or lacks one of `invoice_id`, `invoice_number`, `amount`,
-     * `currency`, `paid_status` and `card_token` in `data`, throws
+     * `currency`, `paid_status` and `card_token` in `data`, or has an `invoice_id`
+     * or `amount` that is not a whole number, throws
      * {@see PaylinkChargeUnconfirmedException} with the real status: the outcome
      * is unknown and the card may have been charged. The call carries no
      * idempotency key and the SDK does not retry it.
@@ -280,12 +285,7 @@ final class Cards
 
         $data = isset($answer['data']) && is_array($answer['data']) ? $answer['data'] : [];
 
-        $missing = $this->missingScalars($data, self::CHARGE_FIELDS);
-
-        if ($missing !== []) {
-            throw $this->unconfirmedCharge($status, $answer, "{$lead} a usable " . implode(', ', array_map(fn (string $field): string => "`{$field}`", $missing)));
-        }
-    }
+        $this->assertReadable($reply->status, $answer, $data, self::CHARGE_FIELDS, 'came back without');
 
         return $data;
     }
@@ -308,27 +308,21 @@ final class Cards
     }
 
     /**
-     * Whether each named field of `$data` is present and a scalar: `null`, a list
-     * or an object is not a value the SDK can read.
+     * Throw the unconfirmed charge, naming each field of `$data` the SDK cannot
+     * read: absent, not a scalar, or an `invoice_id` or `amount` that is not a
+     * whole number.
      *
+     * @param  array<string, mixed>  $answer
      * @param  array<string, mixed>  $data
      * @param  list<string>  $fields
      */
-    private function hasScalars(array $data, array $fields): bool
+    private function assertReadable(int $status, array $answer, array $data, array $fields, string $lead): void
     {
-        return $this->missingScalars($data, $fields) === [];
-    }
+        $missing = ChargeFigures::unreadable($data, $fields);
 
-    /**
-     * The named fields of `$data` that are absent or not a scalar.
-     *
-     * @param  array<string, mixed>  $data
-     * @param  list<string>  $fields
-     * @return list<string>
-     */
-    private function missingScalars(array $data, array $fields): array
-    {
-        return array_values(array_filter($fields, fn (string $field): bool => ! is_scalar($data[$field] ?? null)));
+        if ($missing !== []) {
+            throw $this->unconfirmedCharge($status, $answer, "{$lead} a usable " . implode(', ', array_map(fn (string $field): string => "`{$field}`", $missing)));
+        }
     }
 
     /**
@@ -358,9 +352,11 @@ final class Cards
      */
     private function toAuthenticationRequired(int $status, array $answer, ?array $data): array
     {
-        if ($data === null || ! $this->hasScalars($data, self::STEP_UP_FIELDS)) {
+        if ($data === null) {
             throw $this->unconfirmedCharge($status, $answer, 'asked for authentication but came back without its details');
         }
+
+        $this->assertReadable($status, $answer, $data, self::STEP_UP_FIELDS, 'asked for authentication but came back without');
 
         return [
             'requiresAuthentication' => true,

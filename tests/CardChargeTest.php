@@ -481,6 +481,48 @@ describe('a charge answer without a usable result', function (): void {
         'success a string' => [['success' => '1', 'data' => CHARGE_PAID['data']]],
     ]);
 
+    it('refuses a completed charge whose amount or invoice_id is not a whole number, on charge and completeAuthentication', function (string $call, string $field, mixed $value): void {
+        $answer = recordsAnswer(['success' => true, 'data' => [$field => $value] + CHARGE_PAID['data']], 200);
+        [$client, $transport] = chargeClient($answer, recordsAnswer(CHARGE_PAID, 200));
+
+        try {
+            $call === 'charge'
+                ? $client->cards->charge([...CHARGE_BASE, ...CHARGE_AUTH])
+                : $client->cards->completeAuthentication(['cardToken' => 'tok_1', 'invoiceId' => 12, 'authenticationTransactionId' => 'txn_8841']);
+            $this->fail('A PaylinkChargeUnconfirmedException was expected.');
+        } catch (PaylinkChargeUnconfirmedException $error) {
+            expect($error->status)->toBe(200)
+                ->and($error->getMessage())->toContain("`{$field}`")->toContain('may have gone through')
+                ->and($transport->requests)->toHaveCount(1);
+        }
+    })->with(function (): iterable {
+        foreach (['charge', 'completeAuthentication'] as $call) {
+            foreach (['amount', 'invoice_id'] as $field) {
+                foreach (['text' => 'abc', 'a decimal' => '12.5', 'a float with a fraction' => 12.5, 'empty' => '', 'true' => true] as $kind => $value) {
+                    yield "{$call} {$field} {$kind}" => [$call, $field, $value];
+                }
+            }
+        }
+    });
+
+    it('refuses a step whose invoice_id is not a whole number', function (): void {
+        $challenge = ['data' => ['invoice_id' => 'abc'] + CHARGE_CHALLENGE['data']] + CHARGE_CHALLENGE;
+        [$client] = chargeClient(recordsAnswer($challenge, 202));
+
+        expect(fn () => $client->cards->charge([...CHARGE_BASE, ...CHARGE_AUTH]))->toThrow(PaylinkChargeUnconfirmedException::class, '`invoice_id`');
+    });
+
+    it('reads a whole number sent as digits or as a float without a fraction', function (mixed $amount, mixed $invoice): void {
+        [$client] = chargeClient(recordsAnswer(['success' => true, 'data' => ['amount' => $amount, 'invoice_id' => $invoice] + CHARGE_PAID['data']], 201));
+
+        $result = $client->cards->charge([...CHARGE_BASE, ...CHARGE_AUTH]);
+
+        expect($result['amount'])->toBe(10000)->and($result['invoiceId'])->toBe(11);
+    })->with([
+        'digits' => ['10000', '11'],
+        'floats' => [10000.0, 11.0],
+    ]);
+
     it('refuses a 202 on completeAuthentication even with every field of a paid charge, and never retries it', function (): void {
         [$client, $transport] = chargeClient(recordsAnswer(CHARGE_PAID, 202), recordsAnswer(CHARGE_PAID, 200));
 

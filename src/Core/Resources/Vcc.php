@@ -12,6 +12,7 @@ use GetPayin\Paylink\Core\Exceptions\PaylinkValidationException;
 use GetPayin\Paylink\Core\Http\MalformedSuccess;
 use GetPayin\Paylink\Core\Http\RequestExecutor;
 use GetPayin\Paylink\Core\Http\RequestOptions;
+use GetPayin\Paylink\Core\Internal\ChargeFigures;
 use GetPayin\Paylink\Core\Internal\FieldOrders;
 use GetPayin\Paylink\Core\Internal\ServerTrim;
 use GetPayin\Paylink\Core\Internal\SignRequest;
@@ -60,7 +61,8 @@ final class Vcc
      * repeated charge can also throw {@see PaylinkChargeAlreadySubmittedException}.
      * Neither is ever retried. A 2xx answer whose body is not a JSON object
      * holding a `data` object, says `success` false, or lacks one of `invoice_id`,
-     * `invoice_number`, `amount`, `currency` and `paid_status` in `data`, throws
+     * `invoice_number`, `amount`, `currency` and `paid_status` in `data`, or has an
+     * `invoice_id` or `amount` that is not a whole number, throws
      * {@see PaylinkChargeUnconfirmedException} too, with the real status: the
      * outcome is unknown and the card may have been charged. So does a 202, which
      * the API never sends for a completed charge, even with every field in its body.
@@ -115,7 +117,8 @@ final class Vcc
     }
 
     /**
-     * The named fields of `$data` that are absent or not a scalar.
+     * The named fields of `$data` the SDK cannot read: absent, not a scalar, or an
+     * `invoice_id` or `amount` that is not a whole number.
      *
      * @param  array<string, mixed>  $data
      * @param  list<string>  $fields
@@ -123,7 +126,7 @@ final class Vcc
      */
     private function missingScalars(array $data, array $fields): array
     {
-        return array_values(array_filter($fields, fn (string $field): bool => ! is_scalar($data[$field] ?? null)));
+        return ChargeFigures::unreadable($data, $fields);
     }
 
     /** A value GetPayIn reads as not sent: nothing, or text that is empty once trimmed. */
