@@ -126,6 +126,9 @@ final class Cards
      * {@see PaylinkChargeAlreadySubmittedException}: treat the outcome as unknown
      * and check your records or the webhook before you charge again.
      *
+     * In a completed result, `amount` is an integer in minor units of `currency`
+     * (`10000` is 100.00 for a two-decimal currency), unlike the `price` you send.
+     *
      * @param  array<string, mixed>  $params
      * @return array{requiresAuthentication: false, invoiceId: int, invoiceNumber: string, amount: int, currency: string, paidStatus: string, cardToken: string}|array{requiresAuthentication: true, invoiceId: int, cardToken: string, stepUpUrl: string, accessToken: string, authenticationTransactionId: string, message: string|null}
      */
@@ -204,6 +207,10 @@ final class Cards
      * {@see PaylinkChargeUnconfirmedException} with the real status: the outcome
      * is unknown and the card may have been charged. The call carries no
      * idempotency key and the SDK does not retry it.
+     *
+     * The result's `amount` is an integer in minor units of `currency` (`10000` is
+     * 100.00 for a two-decimal currency), unlike the `price` you send to
+     * {@see charge()}.
      *
      * @param  array<string, mixed>  $params
      * @return array{requiresAuthentication: false, invoiceId: int, invoiceNumber: string, amount: int, currency: string, paidStatus: string, cardToken: string}

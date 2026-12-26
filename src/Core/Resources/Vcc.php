@@ -64,6 +64,9 @@ final class Vcc
      * {@see PaylinkChargeUnconfirmedException} too, with the real status: the
      * outcome is unknown and the card may have been charged.
      *
+     * The result's `amount` is an integer in minor units of `currency` (`10000` is
+     * 100.00 for a two-decimal currency), unlike the `price` you send.
+     *
      * @param  array<string, mixed>  $params
      * @return array{invoiceId: int, invoiceNumber: string, amount: int, currency: string, paidStatus: string}
      */

@@ -484,6 +484,14 @@ describe('a charge answer without a usable result', function (): void {
             ->and($thrownCount)->toBe(count(refusedChargeBodies()));
     });
 
+    it('reads amount as an integer in minor units, the same value that was sent back', function (): void {
+        $data = ['amount' => 10000] + CHARGE_PAID['data'];
+        [$client] = chargeClient(recordsAnswer(['success' => true, 'data' => $data], 201), recordsAnswer(['success' => true, 'data' => $data]));
+
+        expect($client->cards->charge(CHARGE_BASE, 'k')['amount'])->toBe(10000)
+            ->and($client->cards->completeAuthentication(['cardToken' => 'tok_1', 'invoiceId' => 12, 'authenticationTransactionId' => 'txn_8841'])['amount'])->toBe(10000);
+    });
+
     it('still returns a completed charge and a step-up request', function (): void {
         [$client] = chargeClient(recordsAnswer(CHARGE_PAID, 201), recordsAnswer(CHARGE_CHALLENGE, 202));
 
