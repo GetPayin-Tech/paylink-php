@@ -505,7 +505,7 @@ describe('a charge answer without a usable result', function (): void {
             ->and($thrownCount)->toBe(count(refusedChargeBodies()));
     });
 
-    it('reads amount as an integer in minor units, the same value that was sent back', function (): void {
+    it('reads amount as an integer in hundredths of the major unit, the same value that was sent back', function (): void {
         $data = ['amount' => 10000] + CHARGE_PAID['data'];
         [$client] = chargeClient(recordsAnswer(['success' => true, 'data' => $data], 201), recordsAnswer(['success' => true, 'data' => $data]));
 

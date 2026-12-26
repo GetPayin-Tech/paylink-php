@@ -30,7 +30,7 @@ function vccClient(Response ...$responses): array
 }
 
 describe('vcc->charge', function (): void {
-    it('reads amount as an integer in minor units, the same value the server sent', function (): void {
+    it('reads amount as an integer in hundredths of the major unit, the same value GetPayIn sent', function (): void {
         [$client] = vccClient(recordsAnswer(['success' => true, 'data' => ['amount' => 10000] + VCC_CHARGED['data']], 201));
 
         expect($client->vcc->charge([...VCC_CARD, 'currencyId' => 1, 'price' => '100.00', 'product' => 'Widget'])['amount'])->toBe(10000);

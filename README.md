@@ -182,7 +182,7 @@ $paylink->cards->charge([
 $paylink->cards->revoke(['cardToken' => 'CRD-9a07']);
 ```
 
-In a charge result, `amount` is an integer in minor units of `currency` (`10000` is 100.00 for a two-decimal currency), unlike the `price` you send.
+In a charge result, `amount` is the invoice total in hundredths of the currency's major unit (the `price` you send times 100), for every currency. On `cards->charge` it includes any fees your account passes on to the customer.
 
 The cardholder name and the billing address are optional: left out, the charge uses the customer stored with the card. If you send a `country`, a `US` or `CA` address still needs its state fields (below). When the payer is present, pass `cvv` (3 or 4 digits, sent for this one charge and never stored) and what you know of their device: `customerIp`, `userAgent` and `deviceFingerprintId`.
 
@@ -218,7 +218,7 @@ if ($charge['requiresAuthentication']) {
         'invoiceId'                   => $charge['invoiceId'],
         'authenticationTransactionId' => $charge['authenticationTransactionId'],
     ]);
-    // 4. $paid['paidStatus']; $paid['amount'] is in minor units, like a charge result
+    // 4. $paid['paidStatus']; $paid['amount'] is in hundredths of the major unit, like a charge result
 } else {
     // The issuer did not challenge: the card was charged.
 }
@@ -226,11 +226,11 @@ if ($charge['requiresAuthentication']) {
 
 Call `setupAuthentication` first: `authenticationReferenceId` comes from it, and `authenticationReferenceId` and `authenticationReturnUrl` go together (the SDK throws `PaylinkValidationException` when only one is set). A charge that sends neither never asks for 3-D Secure.
 
-The issuer's answer is a result, not an error: the API sends a charge that waits for the payer as HTTP 202 with `success` false, and `charge` returns it with `requiresAuthentication` true instead of throwing. Every other charge result carries `requiresAuthentication` false. The `amount` of that result and of `completeAuthentication` is in minor units of `currency`, unlike the `price` you send (see above). A charge the issuer declines, or an authentication that fails, throws `PaylinkApiException` with status `422` and the gateway's reason in the message; it carries no invoice id, and `$error->raw['reason_code']` has the code. `charge` is retried only when you pass an idempotency key, which the API honors on this call; `setupAuthentication` and `completeAuthentication` are never retried.
+The issuer's answer is a result, not an error: the API sends a charge that waits for the payer as HTTP 202 with `success` false, and `charge` returns it with `requiresAuthentication` true instead of throwing. Every other charge result carries `requiresAuthentication` false. The `amount` of that result and of `completeAuthentication` follows the same rule (see above). A charge the issuer declines, or an authentication that fails, throws `PaylinkApiException` with status `422` and the gateway's reason in the message; it carries no invoice id, and `$error->raw['reason_code']` has the code. `charge` is retried only when you pass an idempotency key, which the API honors on this call; `setupAuthentication` and `completeAuthentication` are never retried.
 
 ### Card data and PCI
 
-The hosted checkout (`invoices->create`) and hosted tokenization keep card data off your servers. `vcc->charge` is different: it takes the card number, expiry and security code in the call itself, so card data passes through your server and your PCI obligations are those of a merchant that handles it. Confirm with your acquirer before you use it, and never log the request. The `amount` it returns is an integer in minor units of `currency` (`10000` is 100.00 for a two-decimal currency), unlike the `price` you send.
+The hosted checkout (`invoices->create`) and hosted tokenization keep card data off your servers. `vcc->charge` is different: it takes the card number, expiry and security code in the call itself, so card data passes through your server and your PCI obligations are those of a merchant that handles it. Confirm with your acquirer before you use it, and never log the request. The `amount` it returns is the invoice total in hundredths of the currency's major unit (the `price` you send times 100), for every currency; no customer fees are added to a `vcc->charge`.
 
 ### Keeping the card on a payment the payer is already making
 
