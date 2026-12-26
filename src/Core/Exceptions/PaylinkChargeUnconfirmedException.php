@@ -11,7 +11,8 @@ namespace GetPayin\Paylink\Core\Exceptions;
  * still unanswered. `cards->charge`, `cards->completeAuthentication` and
  * `vcc->charge` throw it, with the real status, for a 2xx answer whose body is
  * not a JSON object with its `data` (a page from a proxy, `{}`, a list, no
- * `data`), and `cards->charge` for a 202 that is neither a result nor a request
+ * `data`), that says `success` false, or, on `cards->completeAuthentication` and
+ * `vcc->charge`, whose `data` lacks a field the server always sends, and `cards->charge` for a 202 that is neither a result nor a request
  * to authenticate. The card may already have been charged. It is not a decline.
  * It is a {@see PaylinkOutcomeUnknownException}, so one `catch` covers it and
  * {@see PaylinkChargeAlreadySubmittedException}.

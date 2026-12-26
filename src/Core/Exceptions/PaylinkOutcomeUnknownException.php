@@ -10,7 +10,8 @@ namespace GetPayin\Paylink\Core\Exceptions;
  * for a charge, and {@see PaylinkChargeAlreadySubmittedException} for a charge
  * repeated under a key whose first attempt was recorded. A 2xx answer to
  * `payments->settle`, `void`, `reverseAuthorization` or `refund` whose body is
- * not a JSON object with its `data` is thrown as this class itself, with the
+ * not a JSON object with its `data`, that says `success` false, or whose `data`
+ * lacks `invoice_id` or `paid_status` is thrown as this class itself, with the
  * real status.
  *
  * Treat the outcome as unknown. Check the payment against your own records, with
