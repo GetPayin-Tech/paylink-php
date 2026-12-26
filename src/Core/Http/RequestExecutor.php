@@ -275,6 +275,12 @@ final class RequestExecutor
             return new Answer($response->status, $parsed);
         }
 
+        $mode = $options->onMalformedSuccess ?? ($options->method === 'GET' ? MalformedSuccess::Read : MalformedSuccess::Lenient);
+
+        if ($response->isSuccessful() && $this->isFailureEnvelope($parsed) && $this->movesMoney($mode)) {
+            throw $this->toMalformedSuccess($mode, $response->status, $parsed, 'with `success` false');
+        }
+
         if (! $response->isSuccessful() || $this->isFailureEnvelope($parsed)) {
             throw $this->toApiError(
                 $response->status,
@@ -285,7 +291,6 @@ final class RequestExecutor
         }
 
         $result = $this->successResult($options, $parsed);
-        $mode = $options->onMalformedSuccess ?? ($options->method === 'GET' ? MalformedSuccess::Read : MalformedSuccess::Lenient);
 
         if (! $this->isObjectAnswer($options, $mode, $parsed, $result)) {
             throw $this->toMalformedSuccess($mode, $response->status, $parsed ?? $response->body);
@@ -294,15 +299,22 @@ final class RequestExecutor
         return new Answer($response->status, $result);
     }
 
+    /** Whether the mode belongs to a call that may have moved money. */
+    private function movesMoney(MalformedSuccess $mode): bool
+    {
+        return $mode === MalformedSuccess::ChargeUnconfirmed || $mode === MalformedSuccess::OutcomeUnknown;
+    }
+
     /**
-     * The error for a 2xx answer that is not a JSON object holding a `data`
-     * object. A charge says the card may have been charged, a settle, void,
+     * The error for a 2xx answer that is not a usable success: not a JSON object
+     * holding a `data` object (the default `$problem`), or a body with `success`
+     * false. A charge says the card may have been charged, a settle, void,
      * reverse or refund says the outcome is unknown, and a read is a plain error.
      * All carry the real status.
      */
-    private function toMalformedSuccess(MalformedSuccess $mode, int $status, mixed $raw): PaylinkApiException
+    private function toMalformedSuccess(MalformedSuccess $mode, int $status, mixed $raw, string $problem = 'with a body that is not a JSON object with its data'): PaylinkApiException
     {
-        $what = "The GetPayIn API answered {$status} with a body that is not a JSON object with its data";
+        $what = "The GetPayIn API answered {$status} {$problem}";
 
         return match ($mode) {
             MalformedSuccess::ChargeUnconfirmed => new PaylinkChargeUnconfirmedException(

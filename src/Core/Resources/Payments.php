@@ -31,9 +31,9 @@ final class Payments
     /**
      * Void a paid invoice (`POST /api/integration/void`). Never retried: the API
      * does not read an `Idempotency-Key` here, so a replay could act twice. A 2xx
-     * answer whose body is not a JSON object with its `data` throws
-     * {@see PaylinkOutcomeUnknownException} with the real status, and a
-     * {@see PaylinkConnectionException} leaves the outcome unknown too: check with
+     * answer whose body is not a JSON object with its `data`, or says `success`
+     * false, throws {@see PaylinkOutcomeUnknownException} with the real status,
+     * and a {@see PaylinkConnectionException} leaves the outcome unknown too: check with
      * {@see checkStatus()} before you void again.
      *
      * @param  array<string, mixed>  $params
@@ -48,7 +48,7 @@ final class Payments
      * Refund a paid invoice, full or partial (`POST /api/integration/refund`).
      * Pass `$idempotencyKey` to make retries safe: the API honors it here, and
      * the same key with different terms is refused with 409. A 2xx answer whose
-     * body is not a JSON object with its `data` throws
+     * body is not a JSON object with its `data`, or says `success` false, throws
      * {@see PaylinkOutcomeUnknownException} with the real status. Without a key a
      * {@see PaylinkConnectionException} leaves the outcome unknown: check with
      * {@see checkStatus()} before you refund again.
@@ -75,9 +75,9 @@ final class Payments
      * retried: the API does not read an `Idempotency-Key` here, so a replay after
      * a lost answer could capture twice. If the answer is lost, call
      * {@see checkStatus()} before you capture again. A 2xx answer whose body is
-     * not a JSON object with its `data` throws {@see PaylinkOutcomeUnknownException}
-     * with the real status, and a {@see PaylinkConnectionException} leaves the
-     * outcome unknown too.
+     * not a JSON object with its `data`, or says `success` false, throws
+     * {@see PaylinkOutcomeUnknownException} with the real status, and a
+     * {@see PaylinkConnectionException} leaves the outcome unknown too.
      *
      * @param  array<string, mixed>  $params
      * @return array{invoiceId: int, paidStatus: string, authCode: string|null}
@@ -90,8 +90,8 @@ final class Payments
     /**
      * Reverse an authorization hold (`POST /api/integration/reverse-authorization`).
      * Never retried: the API does not read an `Idempotency-Key` here. A 2xx answer
-     * whose body is not a JSON object with its `data` throws
-     * {@see PaylinkOutcomeUnknownException} with the real status, and a
+     * whose body is not a JSON object with its `data`, or says `success` false,
+     * throws {@see PaylinkOutcomeUnknownException} with the real status, and a
      * {@see PaylinkConnectionException} leaves the outcome unknown too.
      *
      * @param  array<string, mixed>  $params

@@ -164,6 +164,46 @@ describe('a 2xx answer that is not a JSON object with its data', function (): vo
 });
 
 /**
+ * A 2xx answer that says `success` false is not a decline: GetPayIn's declines
+ * are 4xx, so the call may have taken effect.
+ *
+ * @return array<string, array{0: string, 1: int}>
+ */
+function successFalseBodies(): array
+{
+    return [
+        'message only 200' => ['{"success":false,"message":"Not done."}', 200],
+        'with data 200' => ['{"success":false,"message":"Not done.","data":{"invoice_id":7,"paid_status":"PAID"}}', 200],
+        'null data 201' => ['{"success":false,"data":null}', 201],
+    ];
+}
+
+describe('a 2xx answer with success false', function (): void {
+    it('is the unknown-outcome exception of the call, with the real status, never retried', function (string $call, string $class, string $body, int $status): void {
+        [$error, $requests] = outcomeThrown($call, new Response($status, $body));
+
+        expect($error::class)->toBe($class)
+            ->and($error->status)->toBe($status)
+            ->and($error->getMessage())->toContain((string) $status)->toContain('`success` false')->toContain('unknown')
+            ->and($requests)->toBe(1);
+    })->with(fn () => (function (): iterable {
+        foreach ([PaylinkChargeUnconfirmedException::class => OUTCOME_CHARGES, PaylinkOutcomeUnknownException::class => OUTCOME_MONEY] as $class => $calls) {
+            foreach ($calls as $call) {
+                foreach (successFalseBodies() as $label => [$body, $status]) {
+                    yield "{$call}, {$label}" => [$call, $class, $body, $status];
+                }
+            }
+        }
+    })());
+
+    it('stays a plain PaylinkApiException on a read', function (string $call): void {
+        [$error] = outcomeThrown($call, new Response(200, '{"success":false,"message":"Not done."}'));
+
+        expect($error::class)->toBe(PaylinkApiException::class)->and($error->status)->toBe(200);
+    })->with(OUTCOME_READS);
+});
+
+/**
  * A list call answers with a list in `data`, so an envelope whose `data` is a
  * list is a good answer for it and for it alone.
  */

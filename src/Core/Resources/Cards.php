@@ -114,8 +114,9 @@ final class Cards
      * {@see PaylinkChargeUnconfirmedException} with the real status: the outcome
      * is unknown and the charge may have gone through, so check your records or
      * the webhook before you charge again. It is never retried. So is a 2xx
-     * answer, 202 included, whose `success` is not `true`, whose `data` is empty,
-     * a list or missing a field of a charge answer, or that asks for
+     * answer, 202 included, whose `success` is not `true` (the one exception is
+     * the 202 that asks for authentication, which is returned), whose `data` is
+     * empty, a list or missing a field of a charge answer, or that asks for
      * authentication without its step-up details.
      *
      * A repeat of a charge whose first attempt was recorded throws
@@ -190,7 +191,8 @@ final class Cards
      * `cardToken`, `invoiceId` and `authenticationTransactionId` from the
      * authentication answer of {@see charge()} once the payer is back. A failed
      * authentication throws {@see PaylinkApiException} with status 422. A 2xx
-     * answer whose body is not a JSON object holding a `data` object throws
+     * answer whose body is not a JSON object holding a `data` object, or says
+     * `success` false, throws
      * {@see PaylinkChargeUnconfirmedException} with the real status: the outcome
      * is unknown and the card may have been charged. The call carries no
      * idempotency key and the SDK does not retry it.

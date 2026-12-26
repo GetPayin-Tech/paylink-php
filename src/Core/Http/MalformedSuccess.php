@@ -6,7 +6,10 @@ namespace GetPayin\Paylink\Core\Http;
 
 /**
  * What a 2xx answer that is not a JSON object holding a `data` object turns
- * into, chosen by what the call may have done.
+ * into, chosen by what the call may have done. A 2xx answer with `success`
+ * false turns into the same class for `OutcomeUnknown` and `ChargeUnconfirmed`
+ * (the call may have taken effect), and into a plain `PaylinkApiException` for
+ * the other modes.
  *
  * - `Read` is a plain `PaylinkApiException` with the real status, for calls that
  *   change nothing. An envelope answer (a list) may hold a list in `data`.
