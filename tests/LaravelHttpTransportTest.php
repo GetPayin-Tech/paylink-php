@@ -33,6 +33,32 @@ describe('the Laravel HTTP transport', function (): void {
 
         Http::$throw = null;
         Http::$reply = null;
+        Http::$redirectsDisabled = false;
+    });
+
+    it('does not follow redirects', function (): void {
+        Http::$reply = new LaravelResponse(302, '', ['Location' => ['https://other.test/']]);
+
+        $response = (new LaravelHttpTransport)->send('GET', 'https://api.test/x', [], null, 1000);
+
+        expect(Http::$redirectsDisabled)->toBeTrue()
+            ->and($response->status)->toBe(302);
+    });
+
+    it('names the scheme, host and path of the request in a connection error, not its query string', function (): void {
+        $url = 'https://api.test/x?token=abc123&signature=def456';
+        Http::$throw = new GuzzleRequestException("cURL error 28: Operation timed out for {$url}");
+
+        try {
+            (new LaravelHttpTransport)->send('GET', $url, [], null, 1000);
+        } catch (PaylinkConnectionException $error) {
+            expect($error->getMessage())->toContain('https://api.test/x')->toContain('Operation timed out')
+                ->not->toContain('abc123')->not->toContain('def456')->not->toContain('?');
+
+            return;
+        }
+
+        $this->fail('Expected a PaylinkConnectionException.');
     });
 
     it('turns a connection failure into a PaylinkConnectionException that keeps the cause', function (): void {

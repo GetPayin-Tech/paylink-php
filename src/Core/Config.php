@@ -30,6 +30,7 @@ final class Config implements JsonSerializable
 
     public function __construct(
         public readonly string $publicToken,
+        #[\SensitiveParameter]
         private readonly string $hashToken,
         public readonly string $baseUrl,
         public readonly int $timeoutMs,
@@ -48,6 +49,7 @@ final class Config implements JsonSerializable
      */
     public static function resolve(
         string $publicToken,
+        #[\SensitiveParameter]
         string $hashToken,
         string $baseUrl = self::DEFAULT_BASE_URL,
         int $timeoutMs = self::DEFAULT_TIMEOUT_MS,
@@ -101,7 +103,7 @@ final class Config implements JsonSerializable
     }
 
     /** @throws PaylinkConfigException When the trimmed value is empty. */
-    private static function requireNonEmpty(string $value, string $name): string
+    private static function requireNonEmpty(#[\SensitiveParameter] string $value, string $name): string
     {
         if (trim($value) === '') {
             throw new PaylinkConfigException("{$name} is required and must be a non-empty string.");

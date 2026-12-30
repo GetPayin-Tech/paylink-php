@@ -673,6 +673,7 @@ $paylink = new PaylinkClient(
 
 - `hashToken` is a signing secret. Never ship it to a browser, a mobile app, or a client bundle. It is redacted from `var_dump()` and `json_encode()` on the client, but load it from an environment variable or secret manager and never log it.
 - `vcc->charge` accepts raw PAN/CVV, which puts your server in PCI scope. Prefer the hosted checkout (`invoices->create`), hosted tokenization (`cards->createTokenization`) or card tokens where possible.
+- Tools that record outgoing HTTP requests, such as Laravel Telescope's HTTP client watcher or a logging middleware, would store the card number and security code that `vcc->charge` sends, so turn them off for that call or use the cURL transport.
 
 See [SECURITY.md](SECURITY.md) for the full security policy and how to report a vulnerability privately.
 

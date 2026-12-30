@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GetPayin\Paylink\Laravel;
 
 use GetPayin\Paylink\Core\Exceptions\PaylinkConnectionException;
+use GetPayin\Paylink\Core\Http\RequestTarget;
 use GetPayin\Paylink\Core\Http\Response;
 use GetPayin\Paylink\Core\Http\Transport;
 use Illuminate\Http\Client\ConnectionException;
@@ -25,6 +26,10 @@ use Throwable;
  *
  * The core SDK does not depend on Laravel; this adapter is the opt-in bridge and
  * requires illuminate/http (already present in any Laravel app).
+ *
+ * The request does not follow redirects: a 3xx answer is returned as it is.
+ * The message of a connection error names the scheme, host and path of the
+ * request, not its query string.
  *
  * A timeout, a refused connection or a connection lost before a response surfaces as a
  * {@see PaylinkConnectionException}, as with the cURL transport, so a retry-safe
@@ -49,7 +54,9 @@ final class LaravelHttpTransport implements Transport
      */
     public function send(string $method, string $url, array $headers, ?string $body, int $timeoutMs): Response
     {
-        $request = Http::withHeaders($headers)->timeout((int) max(1, ceil($timeoutMs / 1000)));
+        $request = Http::withHeaders($headers)
+            ->withoutRedirecting()
+            ->timeout((int) max(1, ceil($timeoutMs / 1000)));
 
         if ($body !== null) {
             $request = $request->withBody($body, $headers['Content-Type'] ?? 'application/json');
@@ -68,7 +75,7 @@ final class LaravelHttpTransport implements Transport
                 throw $error;
             }
 
-            throw new PaylinkConnectionException("Request to {$url} failed: {$error->getMessage()}", 0, $error);
+            throw new PaylinkConnectionException('Request to ' . RequestTarget::describe($url) . ' failed: ' . RequestTarget::scrub($error->getMessage(), $url), 0, $error);
         }
 
         return $this->toResponse($response);

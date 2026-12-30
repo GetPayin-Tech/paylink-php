@@ -27,7 +27,7 @@ final class RecordRequest
      * @param  array<string, string>  $signedOnly
      * @return array<string, mixed>
      */
-    public static function jsonBody(string $operation, array $fields, array $signedOnly, string $publicToken, string $hashToken): array
+    public static function jsonBody(string $operation, array $fields, array $signedOnly, string $publicToken, #[\SensitiveParameter] string $hashToken): array
     {
         $body = self::trimFields($fields);
 
@@ -52,7 +52,7 @@ final class RecordRequest
      * @param  array<string, string>  $signedOnly
      * @return array<string, string>
      */
-    public static function query(string $operation, array $fields, array $signedOnly, string $publicToken, string $hashToken): array
+    public static function query(string $operation, array $fields, array $signedOnly, string $publicToken, #[\SensitiveParameter] string $hashToken): array
     {
         $sent = SignableFields::flatten(self::trimFields($fields));
 

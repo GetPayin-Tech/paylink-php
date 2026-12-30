@@ -115,7 +115,7 @@ final class Webhooks
      *
      * @param  array<string, mixed>|string  $payload
      */
-    public function verify(array | string $payload, ?string $hashToken = null, bool $requireSignatureV2 = true): WebhookEvent
+    public function verify(array | string $payload, #[\SensitiveParameter] ?string $hashToken = null, bool $requireSignatureV2 = true): WebhookEvent
     {
         if ($hashToken === '') {
             throw new PaylinkValidationException('`hashToken` must be a non-empty string.', 'hashToken');
@@ -153,7 +153,7 @@ final class Webhooks
      *
      * @param  array<string, mixed>|string  $payload
      */
-    public function isValid(array | string $payload, ?string $hashToken = null, bool $requireSignatureV2 = true): bool
+    public function isValid(array | string $payload, #[\SensitiveParameter] ?string $hashToken = null, bool $requireSignatureV2 = true): bool
     {
         try {
             $this->verify($payload, $hashToken, $requireSignatureV2);
@@ -167,7 +167,7 @@ final class Webhooks
     /**
      * @param  array<string, mixed>  $parsed
      */
-    private function verifyV2(array $parsed, mixed $provided, string $hashToken): WebhookEvent
+    private function verifyV2(array $parsed, mixed $provided, #[\SensitiveParameter] string $hashToken): WebhookEvent
     {
         if (! is_string($provided) || $provided === '') {
             $this->logWarning('Webhook rejected: empty signature_v2', ['event' => $this->loggable($parsed['event'] ?? null)]);
@@ -198,7 +198,7 @@ final class Webhooks
     /**
      * @param  array<string, mixed>  $parsed
      */
-    private function verifyV1(array $parsed, string $hashToken): WebhookEvent
+    private function verifyV1(array $parsed, #[\SensitiveParameter] string $hashToken): WebhookEvent
     {
         $provided = $parsed['signature'] ?? null;
 
@@ -248,7 +248,7 @@ final class Webhooks
      *
      * @throws PaylinkSignatureException
      */
-    private function computeSignature(array $payload, string $hashToken): string
+    private function computeSignature(array $payload, #[\SensitiveParameter] string $hashToken): string
     {
         try {
             $values = array_map(
@@ -278,7 +278,7 @@ final class Webhooks
      *
      * @throws PaylinkSignatureException
      */
-    private function computeSignatureV2(array $payload, string $hashToken): string
+    private function computeSignatureV2(array $payload, #[\SensitiveParameter] string $hashToken): string
     {
         $fields = [];
 

@@ -22,7 +22,7 @@ final class Signature
      *
      * @param  array<int, string>  $orderedValues  Wire values in signature order.
      */
-    public static function build(array $orderedValues, string $hashToken): string
+    public static function build(array $orderedValues, #[\SensitiveParameter] string $hashToken): string
     {
         return base64_encode(hash_hmac('sha256', implode('', $orderedValues), $hashToken, true));
     }
@@ -33,7 +33,7 @@ final class Signature
      *
      * @param  array<array-key, string>  $fields  Already-stringified values by wire name.
      */
-    public static function buildV2(SignatureContext $context, array $fields, string $hashToken, ?string $operation = null): string
+    public static function buildV2(SignatureContext $context, array $fields, #[\SensitiveParameter] string $hashToken, ?string $operation = null): string
     {
         return base64_encode(hash_hmac('sha256', self::canonicalPayload($context, $fields, $operation), $hashToken, true));
     }

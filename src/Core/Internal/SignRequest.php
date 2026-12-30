@@ -39,7 +39,7 @@ final class SignRequest
      * @param  array<string, mixed>  $input
      * @return array<string, string|array<int, array{product_id: string, quantity: int}>>
      */
-    public static function build(EndpointSpec $spec, array $input, string $publicToken, string $hashToken): array
+    public static function build(EndpointSpec $spec, array $input, string $publicToken, #[\SensitiveParameter] string $hashToken): array
     {
         $signedValues = [];
         $signedFields = [];

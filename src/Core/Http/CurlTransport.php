@@ -9,7 +9,9 @@ use GetPayin\Paylink\Core\Exceptions\PaylinkConnectionException;
 /**
  * Default {@see Transport} built on ext-curl. Applies the per-attempt timeout in
  * milliseconds and captures response headers into a lower-cased map. Any cURL
- * error (including a timeout) surfaces as a {@see PaylinkConnectionException}.
+ * error (including a timeout) surfaces as a {@see PaylinkConnectionException}
+ * whose message names the scheme, host and path of the request, not its query
+ * string.
  */
 final class CurlTransport implements Transport
 {
@@ -24,10 +26,11 @@ final class CurlTransport implements Transport
             throw new PaylinkConnectionException('Cannot send a request without an HTTP method and URL.');
         }
 
+        $target = RequestTarget::describe($url);
         $handle = curl_init();
 
         if ($handle === false) {
-            throw new PaylinkConnectionException("Request to {$url} failed: could not initialize cURL.");
+            throw new PaylinkConnectionException("Request to {$target} failed: could not initialize cURL.");
         }
 
         $responseHeaders = [];
@@ -66,9 +69,9 @@ final class CurlTransport implements Transport
 
         if ($errorNumber !== 0 || $rawBody === false) {
             $isTimeout = $errorNumber === CURLE_OPERATION_TIMEOUTED;
-            $reason = $isTimeout ? "timed out after {$timeoutMs}ms" : "failed: {$errorMessage}";
+            $reason = $isTimeout ? "timed out after {$timeoutMs}ms" : 'failed: ' . RequestTarget::scrub($errorMessage, $url);
 
-            throw new PaylinkConnectionException("Request to {$url} {$reason}.");
+            throw new PaylinkConnectionException("Request to {$target} {$reason}.");
         }
 
         return new Response($status, (string) $rawBody, $responseHeaders);

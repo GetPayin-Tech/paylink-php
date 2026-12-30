@@ -72,6 +72,7 @@ final class PaylinkClient
      */
     public function __construct(
         string $publicToken,
+        #[\SensitiveParameter]
         string $hashToken,
         string $baseUrl = Config::DEFAULT_BASE_URL,
         int $timeoutMs = Config::DEFAULT_TIMEOUT_MS,
