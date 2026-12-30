@@ -78,9 +78,9 @@ Request parameters are passed as `camelCase` arrays; results come back as `camel
 
 ### Matching a payment to your order
 
-Pass your own id as `externalReference` (up to 255 characters). It comes back on every webhook and return link for the payment, **inside their signatures**, so you can find the order by it without keeping the invoice id. Several payments may carry one reference; it is not a deduplication key.
+Pass your own id as `externalReference` (up to 255 characters). It comes back on every webhook and return link for the payment, **inside their signatures**. Store the `invoiceId` that `invoices->create` returns with your order, and check that a webhook or return link names it before you act on it. Several payments may carry one reference; it is not a deduplication key.
 
-Pass `returnState` (up to 128 letters, digits, `-` and `_`, and hard to guess) to get it back unchanged as `state` on the return link. It is **not signed**, so compare it with the value you stored: see [Return links](#return-links).
+Pass `returnState` (up to 128 letters, digits, `-` and `_`, and hard to guess) to get it back unchanged as `state` on the return link. It is **not signed**: it is your own check of the link, so compare it with the value you stored (`expectedState` does it for you): see [Return links](#return-links).
 
 ```php
 $paylink->invoices->create([
@@ -469,7 +469,9 @@ $link->invoiceId;
 $link->externalReference; // signed, when you sent one
 ```
 
-Act on the values in the returned result (`$link->success`, `$link->invoiceId` and the rest), not on the request's own parameters: only the returned values were verified.
+Act on the values in the returned result (`$link->success`, `$link->invoiceId` and the rest), not on the request's own parameters: only the returned values were verified. Check that `$link->invoiceId` is the `invoiceId` you stored for the order when you called `invoices->create`.
+
+`$link->unverifiedAuthCode` and `$link->unverifiedCardToken` are the `auth_code` and `card_token` the link carried. Neither is covered by a signature, so use them as information only.
 
 `$request->fullUrl()`, `getQueryString()` and `getRequestUri()` can differ from what PHP parsed into `$request->query()`, so they are not the input for a server-side check. PHP and the framework may rename, merge or drop parameters before your code sees them, and a check on the text cannot see a parameter that is already gone. The string form (the whole address, or just its query string) is for a link your app received itself, such as an app deep link your app posts to your server. Even then, only the returned values count.
 

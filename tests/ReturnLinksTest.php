@@ -62,8 +62,8 @@ describe('against links GetPayIn built', function (): void {
             ->and($link->message)->toBe($case['fields']['message'] ?? '')
             ->and($link->externalReference)->toBe(isset($case['fields']['external_reference']) ? (string) $case['fields']['external_reference'] : null)
             ->and($link->state)->toBe($case['unsigned']['state'] ?? null)
-            ->and($link->authCode)->toBe($case['unsigned']['auth_code'] ?? null)
-            ->and($link->cardToken)->toBe($case['unsigned']['card_token'] ?? null);
+            ->and($link->unverifiedAuthCode)->toBe($case['unsigned']['auth_code'] ?? null)
+            ->and($link->unverifiedCardToken)->toBe($case['unsigned']['card_token'] ?? null);
     })->with(goldenLinkCases());
 
     it('verifies a link under signature when signature_v2 is absent and version 1 is allowed', function (array $case): void {
@@ -182,7 +182,7 @@ describe('refusals', function (): void {
         $changed = (string) preg_replace(['/auth_code=[^&]*/', '/card_token=[^&]*/'], ['auth_code=OTHER', 'card_token=OTHER'], $paid['url']);
 
         expect(returnLinks()->isValid($changed, ['context' => 'redirect']))->toBeTrue()
-            ->and(returnLinks()->verify($changed, ['context' => 'redirect'])->cardToken)->toBe('OTHER');
+            ->and(returnLinks()->verify($changed, ['context' => 'redirect'])->unverifiedCardToken)->toBe('OTHER');
     });
 
     it('refuses a value that is not a single string or number for a parameter it reads', function (string $name): void {

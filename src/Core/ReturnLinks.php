@@ -311,8 +311,8 @@ final class ReturnLinks
             unverifiedMessage: $signatureVersion === 1 ? ($params['message'] ?? '') : null,
             externalReference: $signatureVersion === 2 ? ($params['external_reference'] ?? null) : null,
             state: $params['state'] ?? null,
-            authCode: $params['auth_code'] ?? null,
-            cardToken: $params['card_token'] ?? null,
+            unverifiedAuthCode: $params['auth_code'] ?? null,
+            unverifiedCardToken: $params['card_token'] ?? null,
         );
     }
 

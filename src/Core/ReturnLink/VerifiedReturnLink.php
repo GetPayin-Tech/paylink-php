@@ -13,6 +13,9 @@ namespace GetPayin\Paylink\Core\ReturnLink;
  * null (the text the link claims is on `unverifiedMessage`; read the reference
  * from `raw`, knowing it is not authenticated).
  *
+ * `unverifiedAuthCode` and `unverifiedCardToken` are the `auth_code` and
+ * `card_token` the link carried. Neither is covered by a signature.
+ *
  * `state` travels outside both signatures. It is yours to compare, which the
  * `expectedState` option does for you. Other fields on the link are not
  * verified.
@@ -34,7 +37,7 @@ final class VerifiedReturnLink
         public readonly ?string $unverifiedMessage = null,
         public readonly ?string $externalReference = null,
         public readonly ?string $state = null,
-        public readonly ?string $authCode = null,
-        public readonly ?string $cardToken = null,
+        public readonly ?string $unverifiedAuthCode = null,
+        public readonly ?string $unverifiedCardToken = null,
     ) {}
 }
