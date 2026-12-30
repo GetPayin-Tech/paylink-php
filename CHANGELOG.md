@@ -70,7 +70,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - `webhooks->verify()` now accepts `card_token.created` and `card_token.failed`. Both carry the
-  tokenisation and the card it produced, and the server signs all of those fields; this SDK signed
+  tokenisation and the card it produced, and GetPayIn signs all of those fields; this SDK signed
   none of them, so every card-token webhook failed verification. Both events are on by default for
   every integration, so any integrator saving cards was receiving webhooks it could not verify.
 
@@ -93,7 +93,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- Initial PayLink PHP SDK: `invoices`, `payments`, `vcc`, `cards`, and `recurring`
+- Initial GetPayIn PHP SDK: `invoices`, `payments`, `vcc`, `cards`, and `recurring`
   resources, plus `webhooks` signature verification.
 - Framework-agnostic HTTP layer with a pluggable `Transport` (cURL by default) and
   an optional `LaravelHttpTransport` adapter for the `Http` facade.

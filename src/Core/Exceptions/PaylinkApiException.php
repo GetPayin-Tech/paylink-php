@@ -64,7 +64,7 @@ class PaylinkApiException extends PaylinkException
     /**
      * True when the request was rate limited (HTTP 429). Every v2 integration
      * route is rate limited server-side, so this is an expected condition under
-     * burst traffic — check {@see $retryAfterMs} for the server's backoff hint.
+     * burst traffic — check {@see $retryAfterMs} for GetPayIn's backoff hint.
      */
     public function isRateLimited(): bool
     {

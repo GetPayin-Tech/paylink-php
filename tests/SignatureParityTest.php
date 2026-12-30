@@ -14,11 +14,11 @@ use GetPayin\Paylink\Tests\Support\FakeTransport;
  * golden-signatures-v2.json.
  */
 
-it('reproduces the server signature from the ordered values', function (array $case): void {
+it('reproduces GetPayIn\'s signature from the ordered values', function (array $case): void {
     expect(Signature::build($case['values'], $case['hashToken']))->toBe($case['expected']);
 })->with(goldenCases());
 
-it('signs endpoint input identically to the server', function (array $case): void {
+it('signs endpoint input identically to GetPayIn', function (array $case): void {
     $spec = match ($case['endpoint']) {
         'INVOICE_CREATE' => FieldOrders::invoiceCreate(),
         'PAYMENT_VOID' => FieldOrders::paymentVoid(),
@@ -46,7 +46,7 @@ it('signs a recurring mandate action from the uid alone', function (array $case)
     expect(Signature::build([$case['input']['mandateId']], $case['hashToken']))->toBe($case['expected']);
 })->with(goldenCasesFor(['RECURRING_MANDATE_ACTION']));
 
-it('verifies a webhook signed exactly like the server', function (array $case): void {
+it('verifies a webhook signed exactly like GetPayIn', function (array $case): void {
     $client = makeClient(new FakeTransport, $case['hashToken']);
     $payload = $case['input'] + ['signature' => $case['expected']];
 

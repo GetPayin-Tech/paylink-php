@@ -57,17 +57,16 @@ final class Webhooks
     private const REQUIRED_V2 = ['event', 'success', 'invoice_id', 'invoice_status', 'message'];
 
     /**
-     * The fields a recurring mandate adds, in the order the server adds them.
+     * The fields a recurring mandate adds, in signing order.
      *
-     * This mirrors the server's opt-OUT signing: a field is signed when the block
-     * that writes it runs, so `auth_code` (added after the signature is computed
-     * server-side) is deliberately absent here. Getting membership backwards
-     * breaks verification for every webhook carrying the field.
+     * `auth_code` is not signed, so it is deliberately absent here. Getting
+     * membership backwards breaks verification for every webhook carrying the
+     * field.
      */
     private const MANDATE_SIGNED = ['mandate_id', 'external_reference', 'subscription_status'];
 
     /**
-     * The fields a card-token event adds, in the order the server adds them.
+     * The fields a card-token event adds, in signing order.
      *
      * `card_token.created` and `card_token.failed` are the only events that carry
      * a tokenization. `tokenization_id` and `external_reference` come first, then

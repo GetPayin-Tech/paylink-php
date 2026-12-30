@@ -6,7 +6,7 @@
          failOnRisky="true"
          failOnWarning="true">
     <testsuites>
-        <testsuite name="PayLink SDK">
+        <testsuite name="GetPayIn SDK">
             <directory>tests</directory>
         </testsuite>
     </testsuites>

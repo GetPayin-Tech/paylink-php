@@ -77,7 +77,7 @@ final class Cards
     }
 
     /**
-     * Charge a previously vaulted card (`POST /api/v2/integration/tokens/charge`).
+     * Charge a previously saved card (`POST /api/v2/integration/tokens/charge`).
      *
      * Pass `items` (1 to 50 saved products as `['productId' => ..., 'quantity' => ...]`)
      * instead of `price`, `product` and `currency`: the amount is the sum of price

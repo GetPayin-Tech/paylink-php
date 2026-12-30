@@ -18,7 +18,7 @@ use GetPayin\Paylink\Core\Resources\Vcc;
 use Psr\Log\LoggerInterface;
 
 /**
- * The PayLink integration client. Construct once with your integration's
+ * The GetPayIn integration client. Construct once with your integration's
  * `publicToken` and secret `hashToken`, then call the resource namespaces:
  *
  * - `invoices` — create checkouts.

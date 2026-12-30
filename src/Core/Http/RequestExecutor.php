@@ -27,7 +27,7 @@ use Psr\Log\LoggerInterface;
  * {@see PaylinkConnectionException} for network/timeout failures.
  *
  * Retries transient failures (429, 5xx, connection errors) with exponential
- * backoff and full jitter, honoring `Retry-After` when the server sends it. A
+ * backoff and full jitter, honoring `Retry-After` when GetPayIn sends it. A
  * request is only ever replayed when doing so cannot double-charge: GETs,
  * requests carrying an `Idempotency-Key`, and calls explicitly flagged
  * `replaySafe`. A bare `vcc.charge` or `cards.charge` is NEVER retried. The
@@ -143,7 +143,7 @@ final class RequestExecutor
         $data = $this->execute($options);
 
         if (! is_array($data)) {
-            throw new PaylinkException('Expected a JSON object in the PayLink API response.');
+            throw new PaylinkException('Expected a JSON object in the GetPayIn API response.');
         }
 
         return $data;
@@ -157,7 +157,7 @@ final class RequestExecutor
 
     /**
      * Whether replaying this request is safe. Reads are always safe; writes are
-     * only safe when the server can dedupe them via an idempotency key.
+     * only safe when GetPayIn can dedupe them via an idempotency key.
      */
     private function isReplaySafe(RequestOptions $options): bool
     {
@@ -465,7 +465,7 @@ final class RequestExecutor
         $nestedData = isset($envelope['data']) && is_array($envelope['data']) ? $envelope['data'] : [];
 
         $message = $this->firstString($envelope['message'] ?? null, $nestedData['message'] ?? null)
-            ?? "PayLink API request failed with status {$status}.";
+            ?? "GetPayIn API request failed with status {$status}.";
 
         $errors = isset($envelope['errors']) && is_array($envelope['errors']) ? $envelope['errors'] : null;
         $raw = $parsed ?? $rawText;

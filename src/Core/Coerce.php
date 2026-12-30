@@ -9,8 +9,8 @@ use GetPayin\Paylink\Core\Exceptions\PaylinkException;
 /**
  * Canonical value → string coercion used for BOTH the signature concatenation
  * and the JSON request body. Deriving both from this single function guarantees
- * the bytes we sign are exactly the bytes we send, so the server (which
- * re-stringifies the decoded JSON when it rebuilds the signature) always agrees.
+ * the bytes we sign are exactly the bytes we send, so GetPayIn
+ * computes the same signature from what it receives.
  *
  * `null` becomes an empty string — this matches PHP's `implode`, which renders
  * null as `''` (relevant for webhook fields such as a null `message`). For

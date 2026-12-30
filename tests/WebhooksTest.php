@@ -9,7 +9,7 @@ use GetPayin\Paylink\Core\Webhook\WebhookEventType;
 use GetPayin\Paylink\Tests\Support\FakeTransport;
 
 /**
- * Sign a payload over the four always-signed fields, mirroring the server for
+ * Sign a payload over the four always-signed fields, mirroring GetPayIn for
  * payloads that carry no optional signed fields.
  *
  * @param  array<string, mixed>  $payload
@@ -40,7 +40,7 @@ function paidWebhook(string $hashToken): array
 }
 
 /**
- * A `card_token.created` payload signed the way the server signs one: the
+ * A `card_token.created` payload signed the way GetPayIn signs one: the
  * tokenisation block follows the always-signed four, and `external_reference`
  * sits after `tokenization_id` rather than in the slot a mandate gives it.
  *
@@ -107,7 +107,7 @@ it('throws when the signature is missing', function (): void {
     makeClient(new FakeTransport)->webhooks->verify($payload);
 })->throws(PaylinkSignatureException::class);
 
-it('rejects a tampered signature', function (): void {
+it('rejects a wrong signature', function (): void {
     $payload = paidWebhook('secret');
     $payload['signature'] = 'not-the-real-signature';
 
@@ -145,7 +145,7 @@ it('leaves the saved card on raw when only version 1 vouched for the payload', f
         ->and($event->raw['card_token'])->toBe('CRD-9a07');
 });
 
-it('rejects a card_token webhook whose card was tampered with', function (): void {
+it('rejects a card_token webhook whose card fields were changed', function (): void {
     $payload = cardTokenWebhook('secret');
     $payload['card_last4'] = '1111';
 

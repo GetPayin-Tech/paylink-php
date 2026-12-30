@@ -23,7 +23,7 @@ function clientReturning(array $data): array
     return [makeClient($transport, HASH), $transport];
 }
 
-it('creates an invoice, signs the body to the server vector, and maps the result', function (): void {
+it('creates an invoice, signs the body to GetPayIn\'s vector, and maps the result', function (): void {
     [$client, $transport] = clientReturning([
         'checkout_url' => 'https://pay.test/c/1', 'invoice_id' => 42, 'expires_at' => '2026-08-04T10:00:00Z',
     ]);
@@ -196,7 +196,7 @@ it('returns the revoke message from a data-less envelope', function (): void {
     expect(makeClient($transport)->cards->revoke(['cardToken' => 'tok_1']))->toBe(['message' => 'Token revoked.']);
 });
 
-it('falls back to a default revoke message when the server sends none', function (): void {
+it('falls back to a default revoke message when GetPayIn sends none', function (): void {
     [$client] = clientReturning([]);
 
     expect($client->cards->revoke(['cardToken' => 'tok_1']))->toBe(['message' => 'Token revoked.']);

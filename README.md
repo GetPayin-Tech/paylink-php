@@ -7,7 +7,7 @@
 
 Official server-side PHP SDK for the GetPayIn payment integration API: hosted checkouts, payment operations, card tokens, recurring mandates, saved products and customers, and webhook and return link verification.
 
-The SDK signs every request exactly the way the PayLink servers expect, so you never reproduce the HMAC signing rules yourself. It is **framework-agnostic** (plain PHP, Symfony, Laravel, a queue worker) with **no required Composer dependencies** beyond `ext-curl`, `ext-json`, and PSR-3.
+The SDK signs every request exactly the way GetPayIn expects, so you never reproduce the HMAC signing rules yourself. It is **framework-agnostic** (plain PHP, Symfony, Laravel, a queue worker) with **no required Composer dependencies** beyond `ext-curl`, `ext-json`, and PSR-3.
 
 ## Requirements
 
@@ -449,7 +449,7 @@ What you can trust on the result:
 - At **version 1**, only `success`, `invoiceId` and `invoiceStatus` are verified. `event` and `message` are `null`; the name and text the payload claims are on `unverifiedEvent` and `unverifiedMessage`. Everything else stays on `raw` and is not authenticated.
 - `eventTriggeredAt`, `timezone`, `authCode`, `refundAmount` and `refundCurrency` are delivered **outside both signatures**. Use them as information, not proof. For a refund, confirm the amount against your own refund record or the GetPayIn dashboard if it matters: `payments->checkStatus` does not return an amount.
 
-> PayLink webhook signatures carry no timestamp, so verification does not protect against replay. Pair it with your own idempotency keyed on `invoice_id`.
+> GetPayIn webhook signatures carry no timestamp, so verifying one does not tell you whether you have already handled the delivery. Pair it with your own idempotency keyed on `invoice_id`.
 
 ## Return links
 
@@ -515,7 +515,7 @@ try {
 
 ## Retries and rate limiting
 
-Every integration endpoint is rate limited server-side, so 429s are an expected condition under burst traffic rather than an edge case. The SDK retries transient failures — **429, 5xx, connection errors, and timeouts** — with exponential backoff and full jitter, honoring the server's `Retry-After` header when present.
+Every integration endpoint is rate limited server-side, so 429s are an expected condition under burst traffic rather than an edge case. The SDK retries transient failures — **429, 5xx, connection errors, and timeouts** — with exponential backoff and full jitter, honoring GetPayIn's `Retry-After` header when present.
 
 **A request is only ever replayed when replaying it cannot double-charge:**
 
@@ -545,7 +545,7 @@ Tune or disable retries per client:
 new PaylinkClient(publicToken: $pub, hashToken: $secret, maxRetries: 0); // off
 ```
 
-`timeoutMs` applies to **each attempt**, so worst-case wall time is roughly `(maxRetries + 1) × timeoutMs` plus backoff. For requests the SDK will not replay, `PaylinkApiException::$retryAfterMs` exposes the server's backoff hint (milliseconds) so you can schedule your own retry:
+`timeoutMs` applies to **each attempt**, so worst-case wall time is roughly `(maxRetries + 1) × timeoutMs` plus backoff. For requests the SDK will not replay, `PaylinkApiException::$retryAfterMs` exposes GetPayIn's backoff hint (milliseconds) so you can schedule your own retry:
 
 ```php
 } catch (PaylinkApiException $error) {
@@ -670,7 +670,7 @@ See [SECURITY.md](SECURITY.md) for the full security policy and how to report a 
 
 ## API reference
 
-The full HTTP API — endpoints, fields, error codes, and test cards — is documented in the PayLink API reference: <https://pay.getpayin.com/docs/payment_integration/index.html>
+The full HTTP API — endpoints, fields, error codes, and test cards — is documented in the GetPayIn API reference: <https://pay.getpayin.com/docs/payment_integration/index.html>
 
 ## Development
 
@@ -679,7 +679,7 @@ composer install
 composer check   # pint (lint) + phpstan (level 7) + pest
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) — the signing contract and how to keep it in sync with the server.
+See [CONTRIBUTING.md](CONTRIBUTING.md) — the signing contract and how to keep it in sync with GetPayIn.
 
 ## License
 
