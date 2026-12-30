@@ -1,6 +1,6 @@
 {
     "name": "getpayin/paylink",
-    "description": "Official server-side PHP SDK for the PayLink payment integration API (checkouts, payment operations, card tokens, recurring mandates, webhook verification).",
+    "description": "Official server-side PHP SDK for the GetPayIn payment integration API (checkouts, payment operations, card tokens, recurring mandates, webhook verification).",
     "keywords": [
         "paylink",
         "getpayin",
@@ -36,7 +36,7 @@
         "phpstan/phpstan": "^2.2"
     },
     "suggest": {
-        "illuminate/support": "Enables the Laravel integration — the auto-discovered service provider, the Paylink facade, and the LaravelHttpTransport (present in any Laravel app)."
+        "illuminate/support": "Enables the Laravel integration: the auto-discovered service provider, the Paylink facade, and the LaravelHttpTransport (present in any Laravel app)."
     },
     "extra": {
         "laravel": {

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace GetPayin\Paylink\Core\Webhook;
 
 /**
- * Every webhook event type PayLink can deliver. The raw event string lives on
+ * Every webhook event type GetPayIn can deliver. The raw event string lives on
  * {@see WebhookEvent::$event}; use {@see tryFrom()} to resolve it to a case.
  */
 enum WebhookEventType: string

@@ -9,22 +9,27 @@ use GetPayin\Paylink\Core\Http\CurlTransport;
 use GetPayin\Paylink\Core\Http\RequestExecutor;
 use GetPayin\Paylink\Core\Http\Transport;
 use GetPayin\Paylink\Core\Resources\Cards;
+use GetPayin\Paylink\Core\Resources\Customers;
 use GetPayin\Paylink\Core\Resources\Invoices;
 use GetPayin\Paylink\Core\Resources\Payments;
+use GetPayin\Paylink\Core\Resources\Products;
 use GetPayin\Paylink\Core\Resources\Recurring;
 use GetPayin\Paylink\Core\Resources\Vcc;
 use Psr\Log\LoggerInterface;
 
 /**
- * The PayLink integration client. Construct once with your integration's
+ * The GetPayIn integration client. Construct once with your integration's
  * `publicToken` and secret `hashToken`, then call the resource namespaces:
  *
  * - `invoices` — create checkouts.
  * - `payments` — void, refund, settle, reverse authorization, and check status.
  * - `vcc` — server-to-server raw-card charges.
- * - `cards` — tokenize, charge, and revoke stored cards.
+ * - `cards`: open hosted tokenization, charge, and revoke stored cards.
  * - `recurring` — create and manage recurring mandates.
+ * - `products`: manage your saved products and read their sales statistics.
+ * - `customers`: manage your saved customers and read their payment statistics.
  * - `webhooks` — verify inbound webhook signatures.
+ * - `returnLinks`: verify the address a payer is sent back to after paying.
  *
  * The secret `hashToken` is server-side only; never expose it to a browser or
  * mobile app.
@@ -45,7 +50,13 @@ final class PaylinkClient
 
     public readonly Recurring $recurring;
 
+    public readonly Products $products;
+
+    public readonly Customers $customers;
+
     public readonly Webhooks $webhooks;
+
+    public readonly ReturnLinks $returnLinks;
 
     /**
      * @param  string  $publicToken  Integration public token; sent as `token` on every request.
@@ -87,7 +98,10 @@ final class PaylinkClient
         $this->vcc = new Vcc($config, $http);
         $this->cards = new Cards($config, $http);
         $this->recurring = new Recurring($config, $http);
+        $this->products = new Products($config, $http);
+        $this->customers = new Customers($config, $http);
         $this->webhooks = new Webhooks($config);
+        $this->returnLinks = new ReturnLinks($config);
     }
 
     /** Accessor for {@see $invoices}; enables method-style and facade access. */
@@ -120,9 +134,27 @@ final class PaylinkClient
         return $this->recurring;
     }
 
+    /** Accessor for {@see $products}; enables method-style and facade access. */
+    public function products(): Products
+    {
+        return $this->products;
+    }
+
+    /** Accessor for {@see $customers}; enables method-style and facade access. */
+    public function customers(): Customers
+    {
+        return $this->customers;
+    }
+
     /** Accessor for {@see $webhooks}; enables method-style and facade access. */
     public function webhooks(): Webhooks
     {
         return $this->webhooks;
+    }
+
+    /** Accessor for {@see $returnLinks}; enables method-style and facade access. */
+    public function returnLinks(): ReturnLinks
+    {
+        return $this->returnLinks;
     }
 }

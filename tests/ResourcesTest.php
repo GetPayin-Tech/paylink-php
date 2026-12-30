@@ -2,9 +2,12 @@
 
 declare(strict_types=1);
 
+use GetPayin\Paylink\Core\Exceptions\PaylinkApiException;
 use GetPayin\Paylink\Core\Http\Response;
 use GetPayin\Paylink\Core\PaylinkClient;
+use GetPayin\Paylink\Core\Resources\Cards;
 use GetPayin\Paylink\Core\Signature;
+use GetPayin\Paylink\Core\SignatureContext;
 use GetPayin\Paylink\Tests\Support\FakeTransport;
 
 const HASH = 'test_hash_token_abc123';
@@ -20,7 +23,7 @@ function clientReturning(array $data): array
     return [makeClient($transport, HASH), $transport];
 }
 
-it('creates an invoice, signs the body to the server vector, and maps the result', function (): void {
+it('creates an invoice, signs the body to GetPayIn\'s vector, and maps the result', function (): void {
     [$client, $transport] = clientReturning([
         'checkout_url' => 'https://pay.test/c/1', 'invoice_id' => 42, 'expires_at' => '2026-08-04T10:00:00Z',
     ]);
@@ -87,31 +90,79 @@ it('reads the current gateway status', function (): void {
 
 it('maps a partial refund and forwards the idempotency key', function (): void {
     [$client, $transport] = clientReturning([
-        'invoice_id' => 12345, 'paid_status' => 'REFUNDED', 'auth_code' => null, 'refund_amount' => 1050,
+        'invoice_id' => 12345, 'paid_status' => 'REFUNDED', 'auth_code' => null, 'refund_amount' => 10.5,
     ]);
 
     $result = $client->payments->refund(['invoiceId' => 12345, 'amount' => '10.50'], 'refund-key-1');
 
     expect($result)->toBe([
-        'invoiceId' => 12345, 'paidStatus' => 'REFUNDED', 'authCode' => null, 'refundAmount' => 1050,
+        'invoiceId' => 12345, 'paidStatus' => 'REFUNDED', 'authCode' => null, 'refundAmount' => '10.5',
     ])->and($transport->lastRequest()['headers']['Idempotency-Key'] ?? null)->toBe('refund-key-1');
 });
 
-it('tokenizes a card and maps the nested card object to camelCase', function (): void {
+/**
+ * GetPayIn sends `refund_amount` in major units (10.5 is ten and a half), as a
+ * JSON number, so it must reach the caller whole, never cut to an integer.
+ */
+it('returns the refund amount in major units as GetPayIn sent it', function (mixed $sent, ?string $expected): void {
+    [$client] = clientReturning([
+        'invoice_id' => 12345, 'paid_status' => 'PARTIALLY_REFUNDED', 'auth_code' => null, 'refund_amount' => $sent,
+    ]);
+
+    expect($client->payments->refund(['invoiceId' => 12345, 'amount' => '10.50'])['refundAmount'])->toBe($expected);
+})->with([
+    'ten and a half' => [10.5, '10.5'],
+    'ten and a quarter' => [10.25, '10.25'],
+    'a whole amount' => [10, '10'],
+    'no amount' => [null, null],
+]);
+
+it('opens a hosted tokenization on tokens/init with both signatures and maps the result', function (): void {
     [$client, $transport] = clientReturning([
-        'token' => 'tok_1',
-        'card' => ['brand' => 'visa', 'last4' => '1111', 'exp_month' => 12, 'exp_year' => 2030],
-        'status' => 'active',
+        'tokenization_id' => 'tz_1', 'tokenization_url' => 'https://pay.test/c?x=1', 'verification_amount' => 100,
+        'verification_currency' => 'EGP', 'external_reference' => 'tok-ref-1', 'status' => 'pending',
+        'card_token' => null, 'expires_at' => '2026-12-25T12:00:00+00:00',
     ]);
 
-    $result = $client->cards->tokenize([
-        'firstName' => 'A', 'lastName' => 'B', 'cardNumber' => '4111111111111111',
-        'cardExpiryMonth' => '12', 'cardExpiryYear' => '2030', 'country' => 'EG', 'address' => 'a', 'city' => 'c',
+    $result = $client->cards->createTokenization(['firstName' => 'A', 'lastName' => 'B', 'externalReference' => 'tok-ref-1', 'currency' => 'egp']);
+    $body = $transport->lastBody();
+
+    expect($transport->lastRequest()['url'])->toBe('https://api.test/api/v2/integration/tokens/init')
+        ->and($body['currency'])->toBe('EGP')
+        ->and($body)->toHaveKeys(['signature', 'signature_v2'])
+        ->and($body)->not->toHaveKey('card_number')
+        ->and($transport->lastRequest()['headers'])->not->toHaveKey('Idempotency-Key')
+        ->and($result)->toBe([
+            'tokenizationId' => 'tz_1', 'tokenizationUrl' => 'https://pay.test/c?x=1', 'verificationAmount' => 100,
+            'verificationCurrency' => 'EGP', 'externalReference' => 'tok-ref-1', 'status' => 'pending',
+            'cardToken' => null, 'expiresAt' => '2026-12-25T12:00:00+00:00',
+        ]);
+});
+
+it('returns the card of a tokenization that already finished', function (): void {
+    [$client] = clientReturning([
+        'tokenization_id' => 'tz_1', 'tokenization_url' => 'https://pay.test/c?x=1', 'verification_amount' => 100,
+        'verification_currency' => 'EGP', 'external_reference' => null, 'status' => 'completed',
+        'card_token' => 'CRD-9a07', 'expires_at' => '2026-12-25T12:00:00+00:00',
     ]);
 
-    expect($transport->lastRequest()['url'])->toBe('https://api.test/api/v2/integration/tokens/card')
-        ->and($result['token'])->toBe('tok_1')
-        ->and($result['card'])->toBe(['brand' => 'visa', 'last4' => '1111', 'expMonth' => 12, 'expYear' => 2030]);
+    $result = $client->cards->createTokenization(['firstName' => 'A', 'lastName' => 'B']);
+
+    expect($result['status'])->toBe('completed')
+        ->and($result['cardToken'])->toBe('CRD-9a07')
+        ->and($result['externalReference'])->toBeNull();
+});
+
+it('no longer has a card tokenize method that posts card data', function (): void {
+    expect(method_exists(Cards::class, 'tokenize'))->toBeFalse();
+});
+
+it('never retries a tokenization, which carries no idempotency key', function (): void {
+    $transport = new FakeTransport(FakeTransport::fail(503, ['success' => false, 'message' => 'down']));
+    $client = makeClient($transport, HASH);
+
+    expect(fn () => $client->cards->createTokenization(['firstName' => 'A', 'lastName' => 'B']))->toThrow(PaylinkApiException::class)
+        ->and($transport->requests)->toHaveCount(1);
 });
 
 it('charges a stored token, signing card_token first', function (): void {
@@ -134,7 +185,7 @@ it('charges a stored token, signing card_token first', function (): void {
             HASH
         ))
         ->and($result)->toBe([
-            'invoiceId' => 11, 'invoiceNumber' => 'INV-11', 'amount' => 100,
+            'requiresAuthentication' => false, 'invoiceId' => 11, 'invoiceNumber' => 'INV-11', 'amount' => 100,
             'currency' => 'USD', 'paidStatus' => 'PAID', 'cardToken' => 'tok_1',
         ]);
 });
@@ -145,7 +196,7 @@ it('returns the revoke message from a data-less envelope', function (): void {
     expect(makeClient($transport)->cards->revoke(['cardToken' => 'tok_1']))->toBe(['message' => 'Token revoked.']);
 });
 
-it('falls back to a default revoke message when the server sends none', function (): void {
+it('falls back to a default revoke message when GetPayIn sends none', function (): void {
     [$client] = clientReturning([]);
 
     expect($client->cards->revoke(['cardToken' => 'tok_1']))->toBe(['message' => 'Token revoked.']);
@@ -210,7 +261,11 @@ it('cancels a mandate with a uid-signed body', function (): void {
 
     expect($transport->lastRequest()['method'])->toBe('POST')
         ->and($transport->lastRequest()['url'])->toBe('https://api.test/api/v2/integration/recurring/M1/cancel')
-        ->and($transport->lastBody())->toBe(['token' => 'public_token', 'signature' => Signature::build(['M1'], HASH)])
+        ->and($transport->lastBody())->toBe([
+            'token' => 'public_token',
+            'signature' => Signature::build(['M1'], HASH),
+            'signature_v2' => Signature::buildV2(SignatureContext::Request, ['mandate' => 'M1'], HASH, 'integration.v2.recurring.cancel'),
+        ])
         ->and($result)->toBe(['cancelled' => true, 'status' => 'cancelled']);
 });
 

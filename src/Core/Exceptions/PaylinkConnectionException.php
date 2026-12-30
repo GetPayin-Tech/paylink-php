@@ -6,6 +6,6 @@ namespace GetPayin\Paylink\Core\Exceptions;
 
 /**
  * Thrown when the request never produced an HTTP response — a network failure,
- * DNS error, or the configured timeout elapsing before the server replied.
+ * DNS error, or the configured timeout elapsing before GetPayIn replied.
  */
 class PaylinkConnectionException extends PaylinkException {}

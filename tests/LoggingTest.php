@@ -56,7 +56,7 @@ it('logs a warning when a webhook signature does not match, without leaking the 
     $client = makeClient(new FakeTransport, 'secret', $logger);
 
     $client->webhooks->isValid([
-        'event' => 'invoice.paid', 'success' => 1, 'invoice_id' => 42, 'signature' => 'tampered',
+        'event' => 'invoice.paid', 'success' => 1, 'invoice_id' => 42, 'invoice_status' => 'PAID', 'message' => null, 'signature' => 'tampered',
     ]);
 
     $warnings = $logger->withLevel('warning');
@@ -64,6 +64,15 @@ it('logs a warning when a webhook signature does not match, without leaking the 
     expect($warnings)->toHaveCount(1)
         ->and($warnings[0]['message'])->toBe('[Webhooks] Webhook rejected: signature mismatch')
         ->and($warnings[0]['context'])->toMatchArray(['event' => 'invoice.paid', 'invoice_id' => 42]);
+});
+
+it('logs a warning when a version 1 webhook does not have the expected shape', function (): void {
+    $logger = new SpyLogger;
+    $client = makeClient(new FakeTransport, 'secret', $logger);
+
+    $client->webhooks->isValid(['event' => 'invoice.paid', 'success' => 7, 'invoice_id' => 42, 'signature' => 'x']);
+
+    expect($logger->withLevel('warning')[0]['message'])->toBe('[Webhooks] Webhook rejected: unexpected shape');
 });
 
 it('masks sensitive keys in any log context', function (): void {

@@ -16,7 +16,7 @@ The latest release receives security fixes. Because the SDK is pre-1.0, patches 
 
 This SDK is **server-side only**.
 
-- `hashToken` is a signing secret. It must never reach a browser, a mobile app, or any client bundle. Anyone holding it can forge requests and webhooks for your integration.
+- `hashToken` is a signing secret. It must never reach a browser, a mobile app, or any client bundle. Anyone holding it can sign requests and webhooks as your integration.
 - `publicToken` identifies the integration and is sent on every request. It is not secret, but it is not a substitute for the signing secret either.
 - Load both from environment variables or a secret manager. Never commit them.
 
@@ -24,6 +24,6 @@ The client redacts `hashToken` from `var_dump()` and `json_encode()`, so debug d
 
 ## Things this SDK does not do for you
 
-- **Webhook replay protection.** PayLink webhook signatures carry no timestamp or nonce, so a valid payload stays valid forever. `Webhooks::verify()` proves authenticity, not freshness — pair it with your own idempotency keyed on `invoice_id`.
-- **PCI scope reduction.** `Vcc::charge()` and `Cards::tokenize()` accept raw PAN and CVV. Sending real card data through your server puts that server in PCI scope. Prefer the hosted checkout (`Invoices::create()`) or card tokens where possible.
+- **Duplicate webhook handling.** GetPayIn webhook signatures carry no timestamp or nonce. `Webhooks::verify()` proves a webhook came from GetPayIn, not that it is new. Pair it with your own idempotency keyed on `invoice_id`.
+- **PCI scope reduction.** `Vcc::charge()` accepts raw PAN and CVV. Sending real card data through your server puts that server in PCI scope. Prefer the hosted checkout (`Invoices::create()`) or card tokens where possible.
 - **Error redaction.** `PaylinkApiException::$raw` holds the API's response body verbatim so failures stay debuggable. If you forward errors to a third-party log or APM, review what that body can contain for your integration.
