@@ -82,7 +82,7 @@ it('verifies a valid webhook and maps camelCase fields', function (): void {
 });
 
 it('vouches only for success, invoice id and status under version 1', function (): void {
-    $event = makeClient(new FakeTransport)->webhooks->verify(paidWebhook('secret'));
+    $event = makeClient(new FakeTransport)->webhooks->verify(paidWebhook('secret'), requireSignatureV2: false);
 
     expect($event->signatureVersion)->toBe(1)
         ->and($event->event)->toBeNull()
@@ -95,7 +95,7 @@ it('vouches only for success, invoice id and status under version 1', function (
 });
 
 it('accepts the raw JSON string body', function (): void {
-    $event = makeClient(new FakeTransport)->webhooks->verify((string) json_encode(paidWebhook('secret')));
+    $event = makeClient(new FakeTransport)->webhooks->verify((string) json_encode(paidWebhook('secret')), requireSignatureV2: false);
 
     expect($event->invoiceId)->toBe(123);
 });
@@ -104,22 +104,22 @@ it('throws when the signature is missing', function (): void {
     $payload = paidWebhook('secret');
     unset($payload['signature']);
 
-    makeClient(new FakeTransport)->webhooks->verify($payload);
+    makeClient(new FakeTransport)->webhooks->verify($payload, requireSignatureV2: false);
 })->throws(PaylinkSignatureException::class);
 
 it('rejects a wrong signature', function (): void {
     $payload = paidWebhook('secret');
     $payload['signature'] = 'not-the-real-signature';
 
-    expect(makeClient(new FakeTransport)->webhooks->isValid($payload))->toBeFalse();
+    expect(makeClient(new FakeTransport)->webhooks->isValid($payload, requireSignatureV2: false))->toBeFalse();
 });
 
 it('honours a per-call hash token override', function (): void {
     $payload = paidWebhook('other-integration-secret');
     $webhooks = makeClient(new FakeTransport, 'secret')->webhooks;
 
-    expect($webhooks->isValid($payload))->toBeFalse()
-        ->and($webhooks->isValid($payload, 'other-integration-secret'))->toBeTrue();
+    expect($webhooks->isValid($payload, requireSignatureV2: false))->toBeFalse()
+        ->and($webhooks->isValid($payload, 'other-integration-secret', false))->toBeTrue();
 });
 
 it('verifies a card_token.created webhook and exposes the saved card', function (): void {
@@ -137,7 +137,7 @@ it('verifies a card_token.created webhook and exposes the saved card', function 
 });
 
 it('leaves the saved card on raw when only version 1 vouched for the payload', function (): void {
-    $event = makeClient(new FakeTransport)->webhooks->verify(cardTokenWebhook('secret'));
+    $event = makeClient(new FakeTransport)->webhooks->verify(cardTokenWebhook('secret'), requireSignatureV2: false);
 
     expect($event->signatureVersion)->toBe(1)
         ->and($event->cardToken)->toBeNull()
@@ -149,7 +149,7 @@ it('rejects a card_token webhook whose card fields were changed', function (): v
     $payload = cardTokenWebhook('secret');
     $payload['card_last4'] = '1111';
 
-    expect(makeClient(new FakeTransport)->webhooks->isValid($payload))->toBeFalse();
+    expect(makeClient(new FakeTransport)->webhooks->isValid($payload, requireSignatureV2: false))->toBeFalse();
 });
 
 it('verifies a card_token.failed webhook, which carries no card at all', function (): void {
@@ -164,7 +164,7 @@ it('verifies a card_token.failed webhook, which carries no card at all', functio
     );
     $payload['signature'] = Signature::build($values, 'secret');
 
-    expect(makeClient(new FakeTransport)->webhooks->isValid($payload))->toBeTrue();
+    expect(makeClient(new FakeTransport)->webhooks->isValid($payload, requireSignatureV2: false))->toBeTrue();
 
     $event = makeClient(new FakeTransport, 'test_hash_token_abc123')->webhooks->verify(serverWebhook('card_token.failed'));
 

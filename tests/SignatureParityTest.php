@@ -50,5 +50,5 @@ it('verifies a webhook signed exactly like GetPayIn', function (array $case): vo
     $client = makeClient(new FakeTransport, $case['hashToken']);
     $payload = $case['input'] + ['signature' => $case['expected']];
 
-    expect($client->webhooks->isValid($payload))->toBeTrue();
+    expect($client->webhooks->isValid($payload, requireSignatureV2: false))->toBeTrue();
 })->with(goldenCasesFor(['WEBHOOK']));

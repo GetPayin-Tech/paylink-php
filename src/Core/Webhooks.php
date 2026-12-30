@@ -18,11 +18,11 @@ use Psr\Log\LoggerInterface;
  * a {@see WebhookEvent}.
  *
  * Every delivery carries two signatures. `signature_v2` signs each field by name
- * together with the event name, under the `webhook` context: the event name is
- * authenticated, and a payload whose `signature_v2` does not verify is refused.
- * `signature` (version 1) does not cover the event name; it is checked only when
- * `signature_v2` is absent, and then only against the exact shape GetPayIn
- * sends.
+ * together with the event name, under the `webhook` context, and a payload whose
+ * `signature_v2` does not verify is refused. `signature` (version 1) does not
+ * cover the event name. It is checked only when you pass
+ * `requireSignatureV2: false` and the payload has no `signature_v2`, and then
+ * only against the exact shape GetPayIn sends.
  */
 final class Webhooks
 {
@@ -97,13 +97,17 @@ final class Webhooks
      * {@see PaylinkSignatureException} if the signature is missing or wrong, and
      * {@see PaylinkValidationException} when `$hashToken` is given but empty.
      *
-     * When the payload carries `signature_v2` it must verify, and a mismatch is
-     * never retried against version 1. Only a payload with no `signature_v2` is
-     * checked against `signature`; that result has `signatureVersion` 1, leaves
-     * `event` null (version 1 does not authenticate the name, see
+     * `signature_v2` is required by default: a payload without it throws
+     * {@see PaylinkSignatureException}. When the payload carries `signature_v2` it
+     * must verify, and a mismatch is never retried against version 1. Pass
+     * `requireSignatureV2: false` to accept a payload with no `signature_v2`; it
+     * is then checked against `signature`, and the result has `signatureVersion`
+     * 1, leaves `event` null (version 1 does not authenticate the name, see
      * `unverifiedEvent`) and vouches only for `success`, `invoiceId` and
-     * `invoiceStatus`; `message` is on `unverifiedMessage`. Pass
-     * `$requireSignatureV2` to refuse such a payload altogether.
+     * `invoiceStatus`; `message` is on `unverifiedMessage`.
+     *
+     * A payload value that cannot be turned into text for signing (for example
+     * a number too large to hold) throws {@see PaylinkSignatureException}.
      *
      * GetPayIn webhook signatures carry no timestamp, so verifying one does not
      * tell you whether you have seen the delivery before: pair it with your own
@@ -111,7 +115,7 @@ final class Webhooks
      *
      * @param  array<string, mixed>|string  $payload
      */
-    public function verify(array | string $payload, ?string $hashToken = null, bool $requireSignatureV2 = false): WebhookEvent
+    public function verify(array | string $payload, ?string $hashToken = null, bool $requireSignatureV2 = true): WebhookEvent
     {
         if ($hashToken === '') {
             throw new PaylinkValidationException('`hashToken` must be a non-empty string.', 'hashToken');
@@ -143,11 +147,13 @@ final class Webhooks
      * Variant of {@see verify()} that returns false instead of throwing
      * {@see PaylinkSignatureException}. It still throws
      * {@see PaylinkValidationException} when `$hashToken` is given but empty, and
-     * {@see PaylinkException} when a string payload is not a JSON object.
+     * {@see PaylinkException} when a string payload is not a JSON object. A
+     * payload without `signature_v2` is invalid unless you pass
+     * `requireSignatureV2: false`.
      *
      * @param  array<string, mixed>|string  $payload
      */
-    public function isValid(array | string $payload, ?string $hashToken = null, bool $requireSignatureV2 = false): bool
+    public function isValid(array | string $payload, ?string $hashToken = null, bool $requireSignatureV2 = true): bool
     {
         try {
             $this->verify($payload, $hashToken, $requireSignatureV2);
@@ -239,13 +245,19 @@ final class Webhooks
      * The version 1 signature of a payload, rebuilt from the documented fields.
      *
      * @param  array<string, mixed>  $payload
+     *
+     * @throws PaylinkSignatureException
      */
     private function computeSignature(array $payload, string $hashToken): string
     {
-        $values = array_map(
-            static fn (string $key): string => Coerce::toString($payload[$key] ?? null),
-            $this->signedKeys($payload),
-        );
+        try {
+            $values = array_map(
+                static fn (string $key): string => Coerce::toString($payload[$key] ?? null),
+                $this->signedKeys($payload),
+            );
+        } catch (PaylinkException) {
+            throw new PaylinkSignatureException('Webhook payload has a field that cannot be read as text.');
+        }
 
         return Signature::build($values, $hashToken);
     }
@@ -285,7 +297,11 @@ final class Webhooks
                 throw new PaylinkSignatureException("Webhook field \"{$name}\" is not a scalar value.");
             }
 
-            $fields[$name] = Coerce::toString($value);
+            try {
+                $fields[$name] = Coerce::toString($value);
+            } catch (PaylinkException) {
+                throw new PaylinkSignatureException("Webhook field \"{$name}\" cannot be read as text.");
+            }
         }
 
         foreach (self::REQUIRED_V2 as $required) {
