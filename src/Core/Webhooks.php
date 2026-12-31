@@ -256,6 +256,8 @@ final class Webhooks
                 $this->signedKeys($payload),
             );
         } catch (PaylinkException) {
+            $this->logWarning('Webhook rejected: unreadable field', ['event' => $this->loggable($payload['event'] ?? null)]);
+
             throw new PaylinkSignatureException('Webhook payload has a field that cannot be read as text.');
         }
 

@@ -20,7 +20,7 @@ final class CurlTransport implements Transport
      *
      * @throws PaylinkConnectionException On any cURL error, including a timeout.
      */
-    public function send(string $method, string $url, array $headers, ?string $body, int $timeoutMs): Response
+    public function send(string $method, #[\SensitiveParameter] string $url, array $headers, #[\SensitiveParameter] ?string $body, int $timeoutMs): Response
     {
         if ($method === '' || $url === '') {
             throw new PaylinkConnectionException('Cannot send a request without an HTTP method and URL.');

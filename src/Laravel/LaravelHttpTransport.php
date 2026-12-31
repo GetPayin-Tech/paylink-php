@@ -29,7 +29,8 @@ use Throwable;
  *
  * The request does not follow redirects: a 3xx answer is returned as it is.
  * The message of a connection error names the scheme, host and path of the
- * request, not its query string.
+ * request, not its query string. The original exception on `getPrevious()` keeps
+ * its own message unchanged.
  *
  * A timeout, a refused connection or a connection lost before a response surfaces as a
  * {@see PaylinkConnectionException}, as with the cURL transport, so a retry-safe
@@ -52,7 +53,7 @@ final class LaravelHttpTransport implements Transport
     /**
      * @throws PaylinkConnectionException When the request produced no HTTP response.
      */
-    public function send(string $method, string $url, array $headers, ?string $body, int $timeoutMs): Response
+    public function send(string $method, #[\SensitiveParameter] string $url, array $headers, #[\SensitiveParameter] ?string $body, int $timeoutMs): Response
     {
         $request = Http::withHeaders($headers)
             ->withoutRedirecting()

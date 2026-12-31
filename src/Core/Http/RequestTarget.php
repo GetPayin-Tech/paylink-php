@@ -31,10 +31,15 @@ final class RequestTarget
     /**
      * The message with every occurrence of the full address replaced by
      * {@see describe()}, for an underlying error message that quotes the address
-     * it was given.
+     * it was given. The query string and fragment of any other address in the
+     * message are removed as well.
      */
     public static function scrub(string $message, string $url): string
     {
-        return $url === '' ? $message : str_replace($url, self::describe($url), $message);
+        if ($url !== '') {
+            $message = str_replace($url, self::describe($url), $message);
+        }
+
+        return (string) preg_replace('~([a-z][a-z0-9+.-]*://[^\s?#]+)[?#]\S*~i', '$1', $message);
     }
 }

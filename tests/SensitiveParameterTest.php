@@ -2,8 +2,10 @@
 
 declare(strict_types=1);
 
+use GetPayin\Paylink\Core\Exceptions\PaylinkConnectionException;
 use GetPayin\Paylink\Core\Exceptions\PaylinkSignatureException;
 use GetPayin\Paylink\Core\Exceptions\PaylinkValidationException;
+use GetPayin\Paylink\Core\Http\CurlTransport;
 use GetPayin\Paylink\Tests\Support\FakeTransport;
 
 const TRACE_HASH_TOKEN = 'trace_hash_token_9f8e7d6c';
@@ -25,7 +27,11 @@ function traceArguments(Throwable $error): string
 
 describe('the hash token in an exception trace', function (): void {
     beforeEach(function (): void {
-        ini_set('zend.exception_ignore_args', '0');
+        $this->previousIgnoreArgs = (string) ini_set('zend.exception_ignore_args', '0');
+    });
+
+    afterEach(function (): void {
+        ini_set('zend.exception_ignore_args', $this->previousIgnoreArgs);
     });
 
     it('is not in the trace of a webhook that fails verification', function (): void {
@@ -72,5 +78,18 @@ describe('the hash token in an exception trace', function (): void {
         }
 
         $this->fail('Expected a PaylinkValidationException.');
+    });
+
+    it('does not hold the address or the body of a request that cannot connect', function (): void {
+        try {
+            (new CurlTransport)->send('POST', 'http://127.0.0.1:1/records?signature=url_secret_77', [], '{"card_number":"body_secret_88"}', 2000);
+        } catch (PaylinkConnectionException $error) {
+            expect($error->getTrace())->not->toBeEmpty()
+                ->and(traceArguments($error))->not->toContain('url_secret_77')->not->toContain('body_secret_88');
+
+            return;
+        }
+
+        $this->fail('Expected a PaylinkConnectionException.');
     });
 });

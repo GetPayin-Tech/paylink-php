@@ -33,6 +33,13 @@ describe('the request target', function (): void {
         'an address that cannot be read' => ['not an address', 'the request address'],
     ]);
 
+    it('removes the query string of any address in a message', function (): void {
+        $url = 'https://user:pw@API.test:443/x?a=1';
+        $message = "failed for {$url} and for http://other.test/y?b=2#top done";
+
+        expect(RequestTarget::scrub($message, $url))->toBe('failed for https://API.test:443/x and for http://other.test/y done');
+    });
+
     it('replaces the full address in a message', function (): void {
         $url = 'https://api.test/x?a=1';
 

@@ -75,6 +75,16 @@ it('logs a warning when a version 1 webhook does not have the expected shape', f
     expect($logger->withLevel('warning')[0]['message'])->toBe('[Webhooks] Webhook rejected: unexpected shape');
 });
 
+it('logs a warning when a version 1 webhook has a field that cannot be read as text', function (): void {
+    $logger = new SpyLogger;
+    $client = makeClient(new FakeTransport, 'secret', $logger);
+    $payload = withoutV2([...serverWebhook('card_token.created'), 'card_brand' => json_decode('1e400', true)]);
+
+    $client->webhooks->isValid($payload, requireSignatureV2: false);
+
+    expect($logger->withLevel('warning')[0]['message'])->toBe('[Webhooks] Webhook rejected: unreadable field');
+});
+
 it('masks sensitive keys in any log context', function (): void {
     $logger = new SpyLogger;
 

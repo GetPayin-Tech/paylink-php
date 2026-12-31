@@ -26,10 +26,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- The hash token is marked `#[\SensitiveParameter]` wherever the SDK takes it, so it does not appear in the stack trace of an exception.
-- The message of a `PaylinkConnectionException` names the scheme, host and path of the request, not its query string.
+- The hash token is marked `#[\SensitiveParameter]` wherever the SDK takes it.
+- The message of a `PaylinkConnectionException` names the scheme, host and path of the request, not its query string. The original exception on `getPrevious()` keeps its own message unchanged.
 - `LaravelHttpTransport` does not follow redirects: a 3xx answer is returned as it is.
-- A webhook payload value that cannot be turned into text for signing, such as a non-finite number, makes `webhooks->verify` throw `PaylinkSignatureException` and `webhooks->isValid` return `false`.
+- A webhook payload value that cannot be turned into text for signing, such as a number too large to hold, makes `webhooks->verify` throw `PaylinkSignatureException` and `webhooks->isValid` return `false`.
 - A body cut off mid-transfer, or a timeout, is a `PaylinkConnectionException`. On a call the SDK never retries (`settle`, `void`, `reverseAuthorization`, the 3-D Secure `completeAuthentication`, or a charge or refund sent without an idempotency key), that means the outcome is unknown: the request may have reached GetPayIn, so check the payment before you repeat the call.
 - `payments->settle`, `payments->void` and `payments->reverseAuthorization` are never retried. The API does not read an `Idempotency-Key` on them, so a replay after a lost answer could act twice. A key counts as retry-safe only on `invoices->create`, `vcc->charge`, `cards->charge`, `payments->refund`, `recurring->create`, `products->create` and `customers->create`, the calls that honor it. If the answer to a settle is lost, call `payments->checkStatus` before you capture again.
 - Webhook verification now checks `signature_v2` whenever a delivery carries it. It signs each field by name, the event name and the kind of message: the event name is now authenticated, and a payload whose `signature_v2` does not verify is refused. A payload with `signature_v2` that does not verify is never retried against the version 1 signature.

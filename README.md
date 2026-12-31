@@ -441,7 +441,7 @@ if ($event->type() === WebhookEventType::InvoicePaid) {
 }
 ```
 
-A payload without `signature_v2` throws `PaylinkSignatureException` (`isValid` returns `false`). Pass `requireSignatureV2: false` to accept a payload that carries only the version 1 `signature`. A payload value that cannot be turned into text for signing, such as a number too large to hold (`1e400`), is refused the same way.
+A payload without `signature_v2` throws `PaylinkSignatureException` (`isValid` returns `false`). Pass `requireSignatureV2: false` to accept a payload that carries only the version 1 `signature`. A payload value that cannot be turned into text for signing, such as a number too large to hold, is refused the same way.
 
 What you can trust on the result:
 
@@ -601,7 +601,7 @@ PAYLINK_HASH_TOKEN=secret_...
 PAYLINK_LOG_CHANNEL=paylink
 ```
 
-Then inject the configured client — **constructor injection** is the idiomatic way, and the container resolves the singleton from your config:
+Then inject the configured client: **constructor injection** is the idiomatic way, and the container resolves the singleton from your config:
 
 ```php
 use GetPayin\Paylink\Core\PaylinkClient;
@@ -656,7 +656,7 @@ The provider binds the client through `LaravelHttpTransport` (Laravel's HTTP cli
 php artisan vendor:publish --tag=paylink-config
 ```
 
-Outside auto-discovery (or to run more than one integration), construct the client directly and pass any transport — implement `GetPayin\Paylink\Core\Http\Transport` to plug in Guzzle, a PSR-18 client, or a fake:
+Outside auto-discovery (or to run more than one integration), construct the client directly and pass any transport: implement `GetPayin\Paylink\Core\Http\Transport` to plug in Guzzle, a PSR-18 client, or a fake:
 
 ```php
 use GetPayin\Paylink\Laravel\LaravelHttpTransport;
