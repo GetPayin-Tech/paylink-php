@@ -57,7 +57,7 @@ it('logs a warning when a webhook signature does not match, without leaking the 
 
     $client->webhooks->isValid([
         'event' => 'invoice.paid', 'success' => 1, 'invoice_id' => 42, 'invoice_status' => 'PAID', 'message' => null, 'signature' => 'tampered',
-    ]);
+    ], requireSignatureV2: false);
 
     $warnings = $logger->withLevel('warning');
 
@@ -70,9 +70,19 @@ it('logs a warning when a version 1 webhook does not have the expected shape', f
     $logger = new SpyLogger;
     $client = makeClient(new FakeTransport, 'secret', $logger);
 
-    $client->webhooks->isValid(['event' => 'invoice.paid', 'success' => 7, 'invoice_id' => 42, 'signature' => 'x']);
+    $client->webhooks->isValid(['event' => 'invoice.paid', 'success' => 7, 'invoice_id' => 42, 'signature' => 'x'], requireSignatureV2: false);
 
     expect($logger->withLevel('warning')[0]['message'])->toBe('[Webhooks] Webhook rejected: unexpected shape');
+});
+
+it('logs a warning when a version 1 webhook has a field that cannot be read as text', function (): void {
+    $logger = new SpyLogger;
+    $client = makeClient(new FakeTransport, 'secret', $logger);
+    $payload = withoutV2([...serverWebhook('card_token.created'), 'card_brand' => json_decode('1e400', true)]);
+
+    $client->webhooks->isValid($payload, requireSignatureV2: false);
+
+    expect($logger->withLevel('warning')[0]['message'])->toBe('[Webhooks] Webhook rejected: unreadable field');
 });
 
 it('masks sensitive keys in any log context', function (): void {

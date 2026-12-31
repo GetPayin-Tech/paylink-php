@@ -64,12 +64,13 @@ final class Invoices
      *   SAQ A to SAQ A-EP because your page owns the form.
      * - `externalReference`: your own id for the order, up to 255 characters. It
      *   comes back on every webhook and return link for the payment, inside their
-     *   signatures, so you can find the order without keeping the invoice id. It
-     *   is not a deduplication key: several payments may carry one reference.
+     *   signatures. Store the `invoiceId` this call returns with your order, and
+     *   check that a webhook or return link names it before you act on it. It is
+     *   not a deduplication key: several payments may carry one reference.
      * - `returnState`: a value you choose, up to 128 letters, digits, `-` and `_`.
      *   It is returned unchanged as `state` on the return link, outside the
-     *   signatures, so make it hard to guess and check it with `returnLinks->verify`
-     *   and `expectedState`. It is the one value the SDK never trims.
+     *   signatures. It is your own check of the link: make it hard to guess and
+     *   pass it as `expectedState` to `returnLinks->verify`. It is the one value the SDK never trims.
      *
      * @param  array<string, mixed>  $params
      * @return array{checkoutUrl: string, invoiceId: int, expiresAt: string, externalReference?: string, tokenizationId?: string, fields?: array{clientToken: string, sdkUrl: string, origin: string, expiresAt: string}}

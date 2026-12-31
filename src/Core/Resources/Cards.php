@@ -137,7 +137,7 @@ final class Cards
      * @param  array<string, mixed>  $params
      * @return array{requiresAuthentication: false, invoiceId: int, invoiceNumber: string, amount: int, currency: string, paidStatus: string, cardToken: string}|array{requiresAuthentication: true, invoiceId: int, cardToken: string, stepUpUrl: string, accessToken: string, authenticationTransactionId: string, message: string|null}
      */
-    public function charge(array $params, ?string $idempotencyKey = null): array
+    public function charge(#[\SensitiveParameter] array $params, ?string $idempotencyKey = null): array
     {
         $this->assertChargeParams($params);
 

@@ -132,12 +132,21 @@ namespace Illuminate\Support\Facades {
 
         public static ?Response $reply = null;
 
+        public static bool $redirectsDisabled = false;
+
         /**
          * @param  array<string, string>  $headers
          */
         public static function withHeaders(array $headers): self
         {
             return new self;
+        }
+
+        public function withoutRedirecting(): self
+        {
+            self::$redirectsDisabled = true;
+
+            return $this;
         }
 
         public function timeout(int $seconds): self

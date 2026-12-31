@@ -22,7 +22,7 @@ it('verifies every webhook GetPayIn signed, under both signatures', function ():
         $payload = serverWebhook($golden['name']);
 
         expect(webhooksFor()->isValid($payload))->toBeTrue($golden['name'] . ' (v2)')
-            ->and(webhooksFor()->isValid(withoutV2($payload)))->toBeTrue($golden['name'] . ' (v1)');
+            ->and(webhooksFor()->isValid(withoutV2($payload), requireSignatureV2: false))->toBeTrue($golden['name'] . ' (v1)');
     }
 });
 
@@ -65,28 +65,30 @@ it('refuses a signature_v2 made for a different context', function (): void {
     expect(webhooksFor()->isValid($payload))->toBeFalse();
 });
 
-it('treats a null signature_v2 as absent, which requireSignatureV2 refuses', function (): void {
+it('treats a null signature_v2 as absent, which the default refuses', function (): void {
     $payload = [...serverWebhook('invoice.paid, message null'), 'signature_v2' => null];
 
-    expect(webhooksFor()->isValid($payload))->toBeTrue()
-        ->and(webhooksFor()->isValid($payload, requireSignatureV2: true))->toBeFalse();
+    expect(webhooksFor()->isValid($payload, requireSignatureV2: false))->toBeTrue()
+        ->and(webhooksFor()->isValid($payload))->toBeFalse();
 });
 
-it('refuses a version 1 payload when requireSignatureV2 is set', function (): void {
+it('refuses a webhook without signature_v2 by default', function (): void {
     $payload = serverWebhook('invoice.paid, message null');
 
-    expect(webhooksFor()->isValid(withoutV2($payload)))->toBeTrue()
+    expect(webhooksFor()->isValid(withoutV2($payload), requireSignatureV2: false))->toBeTrue()
+        ->and(webhooksFor()->isValid(withoutV2($payload)))->toBeFalse()
         ->and(webhooksFor()->isValid(withoutV2($payload), requireSignatureV2: true))->toBeFalse()
-        ->and(webhooksFor()->isValid($payload, requireSignatureV2: true))->toBeTrue();
+        ->and(webhooksFor()->isValid($payload))->toBeTrue()
+        ->and(fn () => webhooksFor()->verify(withoutV2($payload)))->toThrow(PaylinkSignatureException::class, 'missing signature_v2');
 });
 
 it('signs external_reference on a plain invoice event, in both versions', function (): void {
     $payload = serverWebhook('invoice.paid with an external_reference');
 
     expect(webhooksFor()->isValid($payload))->toBeTrue()
-        ->and(webhooksFor()->isValid(withoutV2($payload)))->toBeTrue()
+        ->and(webhooksFor()->isValid(withoutV2($payload), requireSignatureV2: false))->toBeTrue()
         ->and(webhooksFor()->isValid([...$payload, 'external_reference' => '1058']))->toBeFalse()
-        ->and(webhooksFor()->isValid(withoutV2([...$payload, 'external_reference' => '1058'])))->toBeFalse();
+        ->and(webhooksFor()->isValid(withoutV2([...$payload, 'external_reference' => '1058']), requireSignatureV2: false))->toBeFalse();
 });
 
 it('puts external_reference after message in the version 1 text when no block carries it', function (): void {
@@ -133,7 +135,7 @@ it('does not sign the refund extras', function (): void {
     $payload = serverWebhook('invoice.refunded');
 
     expect(webhooksFor()->isValid([...$payload, 'refund_amount' => '99.00', 'refund_currency' => 'USD']))->toBeTrue()
-        ->and(webhooksFor()->isValid(withoutV2([...$payload, 'refund_amount' => '99.00'])))->toBeTrue();
+        ->and(webhooksFor()->isValid(withoutV2([...$payload, 'refund_amount' => '99.00']), requireSignatureV2: false))->toBeTrue();
 });
 
 it('reads a refund amount that arrives as a number', function (): void {
@@ -143,7 +145,7 @@ it('reads a refund amount that arrives as a number', function (): void {
 });
 
 it('leaves the refund extras null when only version 1 vouched for the payload', function (): void {
-    $event = webhooksFor()->verify(withoutV2(serverWebhook('invoice.refunded')));
+    $event = webhooksFor()->verify(withoutV2(serverWebhook('invoice.refunded')), requireSignatureV2: false);
 
     expect($event->refundAmount)->toBeNull()
         ->and($event->refundCurrency)->toBeNull()
@@ -174,7 +176,7 @@ describe('field names under version 2', function (): void {
 
 describe('version 1 when signature_v2 is absent', function (): void {
     it('exposes only the core fields and no verified event name', function (): void {
-        $event = webhooksFor()->verify(withoutV2(serverWebhook('subscription.charged, mandate block')));
+        $event = webhooksFor()->verify(withoutV2(serverWebhook('subscription.charged, mandate block')), requireSignatureV2: false);
 
         expect($event->signatureVersion)->toBe(1)
             ->and($event->event)->toBeNull()
@@ -197,7 +199,7 @@ describe('version 1 when signature_v2 is absent', function (): void {
             WEBHOOK_HASH,
         );
 
-        expect(webhooksFor()->isValid(['event' => 'invoice.paid', ...$core, 'signature' => $signature]))->toBeFalse($label);
+        expect(webhooksFor()->isValid(['event' => 'invoice.paid', ...$core, 'signature' => $signature], requireSignatureV2: false))->toBeFalse($label);
     })->with([
         'a success that is not 0 or 1' => ['a success that is not 0 or 1', ['success' => 2]],
         'an empty success' => ['an empty success', ['success' => '']],
@@ -215,12 +217,12 @@ describe('version 1 when signature_v2 is absent', function (): void {
             'message' => null, 'signature' => Signature::build(['1', '9', $status, ''], WEBHOOK_HASH),
         ];
 
-        expect(webhooksFor()->isValid($payload))->toBeTrue();
+        expect(webhooksFor()->isValid($payload, requireSignatureV2: false))->toBeTrue();
     })->with(['AUTHORIZED', 'CAPTURED', 'VOIDED', 'PARTIALLY_REFUNDED']);
 
     it('leaves the message unverified', function (): void {
         $payload = withoutV2(serverWebhook('invoice.paid with an external_reference'));
-        $event = webhooksFor()->verify($payload);
+        $event = webhooksFor()->verify($payload, requireSignatureV2: false);
 
         expect($event->message)->toBeNull()
             ->and($event->unverifiedMessage)->toBe('Payment successful');
@@ -239,4 +241,24 @@ it('refuses an empty hashToken override instead of signing with an empty key', f
     expect(fn () => webhooksFor()->verify($payload, ''))->toThrow(PaylinkValidationException::class)
         ->and(fn () => webhooksFor()->isValid($payload, ''))->toThrow(PaylinkValidationException::class)
         ->and(webhooksFor()->isValid($payload, WEBHOOK_HASH))->toBeTrue();
+});
+
+describe('a value that cannot be signed', function (): void {
+    it('is refused by verify with PaylinkSignatureException and by isValid as false', function (mixed $value): void {
+        $payload = [...serverWebhook('invoice.paid, message null'), 'invoice_status' => $value];
+
+        expect(fn () => webhooksFor()->verify($payload))->toThrow(PaylinkSignatureException::class)
+            ->and(webhooksFor()->isValid($payload))->toBeFalse();
+    })->with([
+        'a number too large to hold' => [json_decode('1e400', true)],
+        'a negative number too large to hold' => [json_decode('-1e400', true)],
+        'not a number' => [NAN],
+    ]);
+
+    it('is refused under version 1 too', function (): void {
+        $payload = withoutV2([...serverWebhook('card_token.created'), 'card_brand' => json_decode('1e400', true)]);
+
+        expect(fn () => webhooksFor()->verify($payload, requireSignatureV2: false))->toThrow(PaylinkSignatureException::class)
+            ->and(webhooksFor()->isValid($payload, requireSignatureV2: false))->toBeFalse();
+    });
 });

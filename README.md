@@ -78,9 +78,9 @@ Request parameters are passed as `camelCase` arrays; results come back as `camel
 
 ### Matching a payment to your order
 
-Pass your own id as `externalReference` (up to 255 characters). It comes back on every webhook and return link for the payment, **inside their signatures**, so you can find the order by it without keeping the invoice id. Several payments may carry one reference; it is not a deduplication key.
+Pass your own id as `externalReference` (up to 255 characters). It comes back on every webhook and return link for the payment, **inside their signatures**. Store the `invoiceId` that `invoices->create` returns with your order, and check that a webhook or return link names it before you act on it. Several payments may carry one reference; it is not a deduplication key.
 
-Pass `returnState` (up to 128 letters, digits, `-` and `_`, and hard to guess) to get it back unchanged as `state` on the return link. It is **not signed**, so compare it with the value you stored: see [Return links](#return-links).
+Pass `returnState` (up to 128 letters, digits, `-` and `_`, and hard to guess) to get it back unchanged as `state` on the return link. It is **not signed**: it is your own check of the link, so compare it with the value you stored (`expectedState` does it for you): see [Return links](#return-links).
 
 ```php
 $paylink->invoices->create([
@@ -421,15 +421,15 @@ Text values are trimmed the way GetPayIn trims them (white space and invisible c
 
 Pass the **raw request body** (or a decoded array) to `verify()`. Every delivery carries two signatures, and `verify` checks the stronger one:
 
-- `signature_v2` signs every field by name, **together with the event name**, and names the kind of message it is for. It is checked whenever it is present, and a mismatch is never retried against the older signature.
-- `signature` (version 1) does not cover the event name. Version 2 binds each value to its field and to the event, so the SDK trusts more fields under it. Version 1 is checked only when `signature_v2` is absent, and only against the exact shape GetPayIn sends.
+- `signature_v2` signs every field by name, **together with the event name**, and names the kind of message it is for. It is required by default, and a mismatch is never retried against the older signature.
+- `signature` (version 1) does not cover the event name. Version 2 binds each value to its field and to the event, so the SDK trusts more fields under it. Version 1 is checked only when you pass `requireSignatureV2: false` and the payload has no `signature_v2`, and only against the exact shape GetPayIn sends.
 
 ```php
 use GetPayin\Paylink\Core\Exceptions\PaylinkSignatureException;
 use GetPayin\Paylink\Core\Webhook\WebhookEventType;
 
 try {
-    $event = $paylink->webhooks->verify(file_get_contents('php://input'), requireSignatureV2: true);
+    $event = $paylink->webhooks->verify(file_get_contents('php://input'));
     // $event->event, $event->invoiceId, $event->success, $event->externalReference, $event->raw, ...
 } catch (PaylinkSignatureException) {
     http_response_code(400);
@@ -441,7 +441,7 @@ if ($event->type() === WebhookEventType::InvoicePaid) {
 }
 ```
 
-Pass `requireSignatureV2: true` once your deliveries carry it. Without it, a payload that arrives without `signature_v2` is judged by version 1, which cannot authenticate the event name.
+A payload without `signature_v2` throws `PaylinkSignatureException` (`isValid` returns `false`). Pass `requireSignatureV2: false` to accept a payload that carries only the version 1 `signature`. A payload value that cannot be turned into text for signing, such as a number too large to hold, is refused the same way.
 
 What you can trust on the result:
 
@@ -469,11 +469,13 @@ $link->invoiceId;
 $link->externalReference; // signed, when you sent one
 ```
 
-Act on the values in the returned result (`$link->success`, `$link->invoiceId` and the rest), not on the request's own parameters: only the returned values were verified.
+Act on the values in the returned result (`$link->success`, `$link->invoiceId` and the rest), not on the request's own parameters: only the returned values were verified. Check that `$link->invoiceId` is the `invoiceId` you stored for the order when you called `invoices->create`.
+
+`$link->unverifiedAuthCode` and `$link->unverifiedCardToken` are the `auth_code` and `card_token` the link carried. Neither is covered by a signature, so use them as information only.
 
 `$request->fullUrl()`, `getQueryString()` and `getRequestUri()` can differ from what PHP parsed into `$request->query()`, so they are not the input for a server-side check. PHP and the framework may rename, merge or drop parameters before your code sees them, and a check on the text cannot see a parameter that is already gone. The string form (the whole address, or just its query string) is for a link your app received itself, such as an app deep link your app posts to your server. Even then, only the returned values count.
 
-`success`, `invoice_id`, `invoice_status`, `message` and `external_reference` are signed, and verified under `signature_v2`. Under version 1 only `success`, `invoiceId` and `invoiceStatus` are: `message` and `externalReference` are `null` and the text the link claims is on `unverifiedMessage`. `state` is returned unsigned for your own check, and `expectedState` makes that check for you. Other fields on the link are not verified. As with webhooks, a link that carries `signature_v2` must verify under it. Unlike `webhooks->verify`, a return link that carries none is refused by default, because version 2 is the stronger check; pass `'requireSignatureV2' => false` to accept a version 1 link.
+`success`, `invoice_id`, `invoice_status`, `message` and `external_reference` are signed, and verified under `signature_v2`. Under version 1 only `success`, `invoiceId` and `invoiceStatus` are: `message` and `externalReference` are `null` and the text the link claims is on `unverifiedMessage`. `state` is returned unsigned for your own check, and `expectedState` makes that check for you. Other fields on the link are not verified. As with webhooks, a link that carries `signature_v2` must verify under it. Like `webhooks->verify`, a return link that carries none is refused by default; pass `'requireSignatureV2' => false` to accept a version 1 link.
 
 If you do not want the `state` check, leave `expectedState` out of the options. A key that is present with a `null` or empty value is refused, because it usually means the state you stored was lost and skipping the check would accept any `state`. An option the SDK does not know is refused for the same reason. A parameter the verifier reads must be a single string or number: when you pass the parameters as an array, a repeated or bracketed name that your framework parsed into a list is refused, and so is a name repeated in a link. PHP renames some query names when it reads them (a `.`, a space, a `+` or an unmatched `[` becomes `_`, and a name is cut at a NUL), so `invoice.status` reaches your code as `invoice_status`. A link with such a name for a parameter the verifier reads is refused when you pass it as a string, since the verified value and the one your code reads would not be the same. When you pass a string, the SDK reads it again with PHP's own parser and refuses what it can see PHP would read differently: a renamed or cut name, a name nested deeper than PHP allows, a link with more pairs than `max_input_vars`, a string that is neither an address nor a bare query, a second `?` and a `#`. A string must start with `scheme://` or `/`, or be a bare query, which may begin with a single `?` (the form of `location.search`); an address may hold `=` or a separator in its path, unless PHP would read a parameter the verifier uses out of it with a different value, which is refused. Text before the first `?` that is not an address is refused. GetPayIn percent-encodes every value it adds, so the query of your own return address (for example `myapp://r?source=checkout`) must percent-encode any `?` and `#` it holds, or the link is refused. A raw `;` is part of a value and is accepted when `arg_separator.input` is the default `&`; it splits the query only when that setting contains `;`, and then the link is refused if the split changes a parameter the verifier reads. Percent-encode it either way. It cannot see what PHP dropped before the string reached you, which is why the array form is the check for a server.
 
@@ -599,7 +601,7 @@ PAYLINK_HASH_TOKEN=secret_...
 PAYLINK_LOG_CHANNEL=paylink
 ```
 
-Then inject the configured client — **constructor injection** is the idiomatic way, and the container resolves the singleton from your config:
+Then inject the configured client: **constructor injection** is the idiomatic way, and the container resolves the singleton from your config:
 
 ```php
 use GetPayin\Paylink\Core\PaylinkClient;
@@ -630,6 +632,7 @@ final class CheckoutController
 Method injection (route actions, jobs, listeners) and the facade resolve the same singleton:
 
 ```php
+use GetPayin\Paylink\Core\Exceptions\PaylinkSignatureException;
 use GetPayin\Paylink\Core\PaylinkClient;
 use GetPayin\Paylink\Laravel\Facades\Paylink;
 
@@ -639,7 +642,12 @@ public function checkout(PaylinkClient $paylink)
 }
 
 Paylink::invoices()->create([/* ... */]);
-$event = Paylink::webhooks()->verify(request()->getContent());
+
+try {
+    $event = Paylink::webhooks()->verify(request()->getContent());
+} catch (PaylinkSignatureException) {
+    abort(400);
+}
 ```
 
 The provider binds the client through `LaravelHttpTransport` (Laravel's HTTP client, so `Http::fake()` works in tests) and logs to your configured channel. Publish the config to tune it:
@@ -648,7 +656,7 @@ The provider binds the client through `LaravelHttpTransport` (Laravel's HTTP cli
 php artisan vendor:publish --tag=paylink-config
 ```
 
-Outside auto-discovery (or to run more than one integration), construct the client directly and pass any transport — implement `GetPayin\Paylink\Core\Http\Transport` to plug in Guzzle, a PSR-18 client, or a fake:
+Outside auto-discovery (or to run more than one integration), construct the client directly and pass any transport: implement `GetPayin\Paylink\Core\Http\Transport` to plug in Guzzle, a PSR-18 client, or a fake:
 
 ```php
 use GetPayin\Paylink\Laravel\LaravelHttpTransport;
@@ -665,12 +673,13 @@ $paylink = new PaylinkClient(
 
 - `hashToken` is a signing secret. Never ship it to a browser, a mobile app, or a client bundle. It is redacted from `var_dump()` and `json_encode()` on the client, but load it from an environment variable or secret manager and never log it.
 - `vcc->charge` accepts raw PAN/CVV, which puts your server in PCI scope. Prefer the hosted checkout (`invoices->create`), hosted tokenization (`cards->createTokenization`) or card tokens where possible.
+- Tools that record outgoing HTTP requests, such as Laravel Telescope's HTTP client watcher or a logging middleware, would store the card number and security code that `vcc->charge` sends, so turn them off for that call or use the cURL transport.
 
 See [SECURITY.md](SECURITY.md) for the full security policy and how to report a vulnerability privately.
 
 ## API reference
 
-The full HTTP API — endpoints, fields, error codes, and test cards — is documented in the GetPayIn API reference: <https://pay.getpayin.com/docs/payment_integration/index.html>
+The full HTTP API (endpoints, fields, error codes and test cards) is documented in the GetPayIn integration docs: <https://pay.getpayin.com/docs/integration>
 
 ## Development
 

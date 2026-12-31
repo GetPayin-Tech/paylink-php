@@ -74,7 +74,7 @@ final class Vcc
      * @param  array<string, mixed>  $params
      * @return array{invoiceId: int, invoiceNumber: string, amount: int, currency: string, paidStatus: string}
      */
-    public function charge(array $params, ?string $idempotencyKey = null): array
+    public function charge(#[\SensitiveParameter] array $params, ?string $idempotencyKey = null): array
     {
         $this->assertParams($params);
 

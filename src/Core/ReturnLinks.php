@@ -102,7 +102,7 @@ final class ReturnLinks
      * @throws PaylinkSignatureException
      * @throws PaylinkValidationException When an option is unknown or `context` is missing or invalid.
      */
-    public function verify(array | string $link, array $options): VerifiedReturnLink
+    public function verify(array | string $link, #[\SensitiveParameter] array $options): VerifiedReturnLink
     {
         $context = $this->contextFrom($options);
         $hashToken = $this->hashTokenFrom($options);
@@ -155,7 +155,7 @@ final class ReturnLinks
      * @param  array<string, mixed>|string  $link
      * @param  array<string, mixed>  $options
      */
-    public function isValid(array | string $link, array $options): bool
+    public function isValid(array | string $link, #[\SensitiveParameter] array $options): bool
     {
         try {
             $this->verify($link, $options);
@@ -176,7 +176,7 @@ final class ReturnLinks
      *
      * @throws PaylinkValidationException
      */
-    private function hashTokenFrom(array $options): string
+    private function hashTokenFrom(#[\SensitiveParameter] array $options): string
     {
         if (! array_key_exists('hashToken', $options)) {
             return $this->config->hashToken();
@@ -194,7 +194,7 @@ final class ReturnLinks
      *
      * @throws PaylinkValidationException
      */
-    private function contextFrom(array $options): SignatureContext
+    private function contextFrom(#[\SensitiveParameter] array $options): SignatureContext
     {
         foreach (array_keys($options) as $name) {
             if (! in_array($name, self::OPTIONS, true)) {
@@ -255,7 +255,7 @@ final class ReturnLinks
     /**
      * @param  array<string, string>  $params
      */
-    private function signatureV1(array $params, string $hashToken): string
+    private function signatureV1(array $params, #[\SensitiveParameter] string $hashToken): string
     {
         $fields = $this->signedFields($params);
         $values = [];
@@ -277,7 +277,7 @@ final class ReturnLinks
      * @param  array<string, string>  $params
      * @param  array<string, mixed>  $options
      */
-    private function assertExpectedState(array $params, array $options): void
+    private function assertExpectedState(array $params, #[\SensitiveParameter] array $options): void
     {
         if (! array_key_exists('expectedState', $options)) {
             return;
@@ -311,8 +311,8 @@ final class ReturnLinks
             unverifiedMessage: $signatureVersion === 1 ? ($params['message'] ?? '') : null,
             externalReference: $signatureVersion === 2 ? ($params['external_reference'] ?? null) : null,
             state: $params['state'] ?? null,
-            authCode: $params['auth_code'] ?? null,
-            cardToken: $params['card_token'] ?? null,
+            unverifiedAuthCode: $params['auth_code'] ?? null,
+            unverifiedCardToken: $params['card_token'] ?? null,
         );
     }
 
